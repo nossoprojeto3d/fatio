@@ -173,8 +173,47 @@ function measure(meshes) {
   return { altura: z1 - z0, base: base * px * px, suporte: support, topoPlano: Math.max(0, ...tops.values()) * px * px, curvo: sloped / area };
 }
 
-/** Mede cada peça do projeto, na posição em que está na mesa. Peça repetida é medida uma vez só. */
-async function analyze(buf) {
+/** Rotação que deita a peça sobre o lado de normal n. */
+function layOn(n) {
+  const w = n.map(v => -v), a = Math.abs(w[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  const c = cross(a, w), l = Math.hypot(...c), u = c.map(v => v / l), v = cross(w, u);
+  return [u[0], v[0], w[0], u[1], v[1], w[1], u[2], v[2], w[2], 0, 0, 0];
+}
+
+/** Os maiores lados planos da peça (normais). Use depois de measure(), que deixa os pontos já posicionados em w. */
+function flatSides(meshes) {
+  const sides = new Map();
+  for (const { w, t, m } of meshes) {
+    const flip = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]) < 0 ? -1 : 1;
+    for (let i = 0; i < t.length; i += 3) {
+      const a = t[i] * 3, b = t[i + 1] * 3, c = t[i + 2] * 3;
+      const ux = w[b] - w[a], uy = w[b + 1] - w[a + 1], uz = w[b + 2] - w[a + 2], vx = w[c] - w[a], vy = w[c + 1] - w[a + 1], vz = w[c + 2] - w[a + 2];
+      const n = [flip * (uy * vz - uz * vy), flip * (uz * vx - ux * vz), flip * (ux * vy - uy * vx)], len = Math.hypot(...n);
+      if (!(len > 0)) continue;
+      const key = n.map(v => Math.round(v / len * 50)).join(), s = sides.get(key);
+      if (s) { s.area += len; s.n = s.n.map((v, k) => v + n[k]); } else sides.set(key, { area: len, n });
+    }
+  }
+  return [...sides.values()].sort((a, b) => b.area - a.area).slice(0, 8).map(({ n }) => { const l = Math.hypot(...n); return n.map(v => v / l); });
+}
+
+/** Procura um lado em que a peça apoie mais e fique com bem menos partes no ar. Só responde quando o ganho é claro. */
+function betterSide(meshes, now, deadline) {
+  let best = null;
+  for (const n of [[0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], ...flatSides(meshes)]) {
+    if (performance.now() > deadline) break;
+    if (n[2] < -0.9995) continue; // é o lado em que ela já está
+    const m = layOn(n), r = measure(meshes.map(s => ({ v: s.v, t: s.t, m: mul(s.m, m) })));
+    // Apoio de 4 cm² no mínimo: sem isso ele mandaria imprimir uma varinha em pé.
+    if (r && r.base >= Math.max(400, now.base) && r.suporte <= now.suporte * 0.3 && (!best || r.suporte < best.suporte)) best = { suporte: r.suporte, lado: n[2] > 0.9995 ? 'invertida' : 'outro' };
+  }
+  return best ? best.lado : '';
+}
+
+/** Mede cada peça do projeto, na posição em que está na mesa. Peça repetida é medida uma vez só.
+ *  onMeasured recebe as medidas antes da busca por posição melhor, que demora mais. */
+async function analyze(buf, onMeasured) {
   const zip = openZip(buf), files = new Map();
   // shortcut: acima disso a memória de um celular estoura e a página fecha; leia em pedaços se aparecer arquivo real maior.
   if (zip.entries.reduce((t, e) => t + (/\.model$/.test(e.name) ? e.usize : 0), 0) > 400e6) throw new Error('modelo grande demais');
@@ -189,7 +228,7 @@ async function analyze(buf) {
   const ms = zip.entries.find(e => e.name === 'Metadata/model_settings.config'), skip = new Set();
   if (ms) for (const o of dec.decode(await readEntry(zip, ms)).matchAll(/<object id="([^"]*)"[\s\S]*?<\/object>/g))
     for (const q of o[0].matchAll(/<part id="([^"]*)" subtype="([^"]*)"/g)) if (q[2] !== 'normal_part') skip.add(o[1] + '/' + q[1]);
-  const out = [], done = new Set();
+  const out = [], done = new Set(), search = [];
   for (const it of root.items) {
     const key = it.id + '|' + it.m.slice(0, 9).join();
     if (done.has(key)) continue;
@@ -203,9 +242,16 @@ async function analyze(buf) {
     };
     await walk(ROOT, it.id, it.m, 0);
     const r = meshes.length ? measure(meshes) : null;
-    if (r) out.push({ id: it.id, ...r });
+    if (!r) continue;
+    const piece = { id: it.id, ...r, virar: '' };
+    out.push(piece);
+    if (r.suporte >= 100) search.push([meshes, piece]);
   }
   if (!out.length) throw new Error('sem peça na mesa');
+  if (onMeasured) onMeasured(out);
+  // shortcut: 4 s no total para procurar posição melhor; passou disso, fica sem o aviso. Aumente se peça pesada precisar.
+  const deadline = performance.now() + 4000;
+  for (const [meshes, piece] of search) piece.virar = betterSide(meshes, piece, deadline);
   return out;
 }
 

@@ -77,22 +77,29 @@ function lerMarca() {
   return BRANDS.includes(marca) ? marca : BRANDS[0]
 }
 
-/** Mede as peças fora da tela principal, para não travar. Resolve null se não der. */
-function medir(buf: ArrayBuffer, atual: { current: Worker | null }) {
+/** Mede as peças fora da tela principal, para não travar. Avisa até duas vezes: as medidas e, depois, a posição melhor.
+ *  Passa null se não der para medir. */
+function medir(buf: ArrayBuffer, atual: { current: Worker | null }, avisar: (p: Peca[] | null) => void) {
   atual.current?.terminate()
-  return new Promise<Peca[] | null>((ok) => {
-    const w = new Worker(new URL("./lib/analise.worker.js", import.meta.url), { type: "module" })
-    atual.current = w
-    const fim = (p: Peca[] | null) => {
+  const w = new Worker(new URL("./lib/analise.worker.js", import.meta.url), { type: "module" })
+  atual.current = w
+  let mediu = false
+  const desistir = () => {
+    w.terminate()
+    if (!mediu && atual.current === w) avisar(null)
+  }
+  const prazo = setTimeout(desistir, 60000)
+  w.onmessage = (e: MessageEvent<{ pecas?: Peca[]; fim?: boolean }>) => {
+    if (!e.data.pecas) return desistir()
+    mediu = true
+    avisar(e.data.pecas)
+    if (e.data.fim) {
       clearTimeout(prazo)
       w.terminate()
-      ok(p)
     }
-    const prazo = setTimeout(() => fim(null), 60000)
-    w.onmessage = (e: MessageEvent<{ pecas?: Peca[] }>) => fim(e.data.pecas ?? null)
-    w.onerror = () => fim(null)
-    w.postMessage(buf)
-  })
+  }
+  w.onerror = desistir
+  w.postMessage(buf)
 }
 
 function saveBlob(blob: Blob, name: string) {
@@ -181,6 +188,7 @@ export default function App() {
   const [downloaded, setDownloaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [ia, setIa] = useState(false)
+  const [fora, setFora] = useState<string[]>([]) // ajustes automáticos que a pessoa desmarcou
   const [copied, setCopied] = useState(false)
 
   const worker = useRef<Worker | null>(null)
@@ -255,8 +263,9 @@ export default function App() {
 
   const lido = useMemo(() => (project ? detect(project) : null), [project])
   const auto = useMemo(() => (project && !medindo ? autoAdjust(project, uso, pecas) : { items: [], warnings: [] }), [project, medindo, uso, pecas])
+  const ativos = useMemo(() => auto.items.filter((it) => !fora.includes(it.key)), [auto, fora])
   // A IA parte do projeto já ajustado e só refina.
-  const base = useMemo(() => (project ? applyChanges(project, auto.items) : null), [project, auto])
+  const base = useMemo(() => (project ? applyChanges(project, ativos) : null), [project, ativos])
   const summary = useMemo(
     () => (ia && base ? buildSummary(base, { brand: marca, use: USES.find((u) => u.id === uso)!.summary, notes: notas }, fileName) : ""),
     [ia, base, marca, uso, notas, fileName]
@@ -311,9 +320,15 @@ export default function App() {
     setPaste("")
   }
 
+  function alternar(chave: string) {
+    setFora((f) => (f.includes(chave) ? f.filter((k) => k !== chave) : [...f, chave]))
+    limparIa()
+  }
+
   function escolherUso(u: UseId) {
     if (u === uso) return
     setUso(u)
+    setFora([])
     limparIa()
     track("uso_escolhido", { uso: u })
   }
@@ -327,11 +342,12 @@ export default function App() {
       setIsExample(example)
       limparIa()
       setIa(false)
+      setFora([])
       // O exemplo é um suporte de parede; o uso dele não pode sobrar para o arquivo da pessoa.
       setUso((u) => (example ? "forca" : isExample ? "decorar" : u))
       setPecas(null)
       setMedindo(true)
-      void medir(buf, worker).then((r) => {
+      medir(buf, worker, (r) => {
         setPecas(r)
         setMedindo(false)
       })
@@ -403,11 +419,11 @@ export default function App() {
   async function download() {
     // Na tela da IA, o que ela mudou entra por cima do automático.
     const refinado = ia && selected.length > 0
-    const total = auto.items.length + (refinado ? selected.length : 0)
+    const total = ativos.length + (refinado ? selected.length : 0)
     if (!project || !base || !total) return
     setBusy(true)
     try {
-      const blob = refinado ? await buildModified(base, selected, { removeOverrides: removeOv && conflictItems.length > 0 }) : await buildModified(project, auto.items)
+      const blob = refinado ? await buildModified(base, selected, { removeOverrides: removeOv && conflictItems.length > 0 }) : await buildModified(project, ativos)
       const name = fileName.replace(/\.3mf$/i, "") + "-ajustado.3mf"
       saveBlob(blob, name)
       setDownloaded(true)
@@ -427,7 +443,7 @@ export default function App() {
         ? "Baixado: abra no Bambu Studio e clique em fatiar"
         : ia
           ? "Refinar com a sua IA"
-          : `Pronto: ${auto.items.length} ${auto.items.length === 1 ? "ajuste" : "ajustes"}`
+          : `Pronto: ${ativos.length} ${ativos.length === 1 ? "ajuste" : "ajustes"}`
 
   const panel = {
     initial: reduce ? { opacity: 0 } : { opacity: 0, y: 18, filter: "blur(6px)" },
@@ -621,8 +637,10 @@ export default function App() {
             ) : (
               <div
                 onPointerMove={trackSpot}
-                className="spotlight relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[1.4rem] border border-hairline-strong bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] max-lg:overflow-y-auto lg:flex-row"
+                className="spotlight relative flex min-h-0 flex-1 overflow-hidden rounded-[1.4rem] border border-hairline-strong bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
               >
+                {/* Quem rola é esta caixa de dentro: se fosse a de fora, a borda acesa rolaria junto */}
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col max-lg:overflow-y-auto lg:flex-row">
                 {/* A peça e para que ela serve */}
                 <section aria-label="Sua peça" className={cn("grid shrink-0 content-start gap-4 p-4 sm:p-6 lg:w-[380px] lg:overflow-y-auto lg:border-r lg:border-hairline", ia && "max-lg:hidden")}>
                   <div className="flex items-center gap-3.5 lg:grid lg:gap-4">
@@ -681,30 +699,45 @@ export default function App() {
                         ) : (
                           <>
                             <h2 id="s1" ref={headingRef} tabIndex={-1} className="text-[26px] leading-tight font-semibold tracking-[-0.03em] outline-none lg:text-[34px]">
-                              {downloaded ? "Arquivo baixado." : auto.items.length ? `Pronto. ${auto.items.length === 1 ? "Fizemos 1 ajuste" : `Fizemos ${auto.items.length} ajustes`}.` : "Já está bem ajustado."}
+                              {downloaded ? "Arquivo baixado." : !auto.items.length ? (auto.warnings.length ? "As configurações estão boas." : "Já está bem ajustado.") : ativos.length ? `Pronto. ${ativos.length === 1 ? "Fizemos 1 ajuste" : `Fizemos ${ativos.length} ajustes`}.` : "Nenhum ajuste marcado."}
                             </h2>
                             <p className="mt-1.5 text-muted-foreground lg:text-[17px]">
-                              {downloaded ? "Agora abra no Bambu Studio e clique em fatiar." : auto.items.length ? "Baixe, abra no Bambu Studio e clique em fatiar." : "Não achamos nada para mudar. Pode usar o seu arquivo como está."}
+                              {downloaded ? "Agora abra no Bambu Studio e clique em fatiar." : !auto.items.length ? (auto.warnings.length ? "Não mudamos nada, mas veja o aviso antes de imprimir." : "Não achamos nada para mudar. Pode usar o seu arquivo como está.") : ativos.length ? "Baixe, abra no Bambu Studio e clique em fatiar." : "Marque pelo menos um para baixar."}
                             </p>
                             <ul className="mt-3 divide-y divide-hairline">
-                              {auto.items.map((it) => (
-                                <li key={it.key} className="flex items-start gap-4 py-3.5">
-                                  <span className="grid min-w-0 flex-1 gap-0.5">
-                                    <span className="font-medium">{it.title}</span>
-                                    <span className="text-[15px] leading-snug text-muted-foreground">{it.reason}</span>
-                                    {it.conflicts.length > 0 && <span className="text-sm text-warn">Não vale para: {it.conflicts.join(", ")}. Já tem ajuste próprio.</span>}
-                                  </span>
-                                  <span className="shrink-0 pt-0.5 text-right text-sm text-muted-foreground tabular-nums max-sm:hidden">
-                                    {it.key === "enable_support" ? (
-                                      <span className="text-foreground">ligado</span>
-                                    ) : /\d/.test(String(it.after)) ? (
-                                      <>
-                                        {fmtVal(it.spec, it.before).replaceAll(".", ",")} → <span className="text-foreground">{fmtVal(it.spec, it.after).replaceAll(".", ",")}</span>
-                                      </>
-                                    ) : null}
-                                  </span>
-                                </li>
-                              ))}
+                              {auto.items.map((it) => {
+                                const ligado = !fora.includes(it.key)
+                                const suporte = it.key === "enable_support"
+                                return (
+                                  <li key={it.key}>
+                                    <label className="flex cursor-pointer items-start gap-3.5 py-3.5">
+                                      <Checkbox
+                                        checked={ligado}
+                                        onCheckedChange={() => alternar(it.key)}
+                                        aria-label={it.title}
+                                        className="mt-0.5 size-6 rounded-lg border-[1.5px] border-muted-foreground/70 data-[state=checked]:border-primary data-[state=checked]:bg-transparent data-[state=checked]:text-primary-ink dark:data-[state=checked]:bg-transparent"
+                                      />
+                                      <span className="grid min-w-0 flex-1 gap-0.5">
+                                        <span className={cn("font-medium", !ligado && "text-muted-foreground")}>{it.title}</span>
+                                        <span className={cn("text-[15px] leading-snug text-muted-foreground", !ligado && suporte && "text-warn")}>
+                                          {ligado ? it.reason : suporte ? "Desligado. A parte que fica no ar pode cair." : "Fica como estava no arquivo."}
+                                        </span>
+                                        {ligado && it.conflicts.length > 0 && <span className="text-sm text-warn">Não vale para: {it.conflicts.join(", ")}. Já tem ajuste próprio.</span>}
+                                      </span>
+                                      <span className="shrink-0 pt-0.5 text-right text-sm text-muted-foreground tabular-nums max-sm:hidden">
+                                        {suporte ? (
+                                          <span className={cn(ligado && "text-foreground")}>{ligado ? "ligado" : "desligado"}</span>
+                                        ) : /\d/.test(String(it.after)) ? (
+                                          <>
+                                            {fmtVal(it.spec, it.before).replaceAll(".", ",")}
+                                            {ligado && <> → <span className="text-foreground">{fmtVal(it.spec, it.after).replaceAll(".", ",")}</span></>}
+                                          </>
+                                        ) : null}
+                                      </span>
+                                    </label>
+                                  </li>
+                                )
+                              })}
                             </ul>
                             {auto.warnings.map((w) => (
                               <p key={w} className="mt-2 flex items-start gap-2.5 rounded-xl bg-warn-bg px-3.5 py-3 text-[15px] leading-snug text-warn">
@@ -723,7 +756,7 @@ export default function App() {
                               {isExample ? "Agora com o meu arquivo" : "Escolher outro arquivo"}
                             </Button>
                           ) : (
-                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={download} disabled={busy}>
+                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={download} disabled={busy || !ativos.length}>
                               {busy ? <CircleNotch weight="bold" className="animate-spin" /> : downloaded ? <CheckCircle weight="bold" /> : <DownloadSimple weight="bold" />}
                               {busy ? "Gerando…" : downloaded ? "Baixar de novo" : "Baixar arquivo ajustado"}
                             </Button>
@@ -868,7 +901,7 @@ export default function App() {
                             Conferir resposta
                           </Button>
                         ) : (
-                          <Button size="lg" className="btn-hot h-12 rounded-xl px-5 max-sm:flex-1" onClick={isExample ? () => fileInput.current?.click() : download} disabled={!isExample && (busy || (!selected.length && !auto.items.length))}>
+                          <Button size="lg" className="btn-hot h-12 rounded-xl px-5 max-sm:flex-1" onClick={isExample ? () => fileInput.current?.click() : download} disabled={!isExample && (busy || (!selected.length && !ativos.length))}>
                             {busy ? <CircleNotch weight="bold" className="animate-spin" /> : isExample ? <UploadSimple weight="bold" /> : <DownloadSimple weight="bold" />}
                             {busy ? "Gerando…" : isExample ? "Agora com o meu arquivo" : "Baixar arquivo ajustado"}
                           </Button>
@@ -877,6 +910,7 @@ export default function App() {
                     </m.section>
                   )}
                 </AnimatePresence>
+                </div>
               </div>
             )}
           </main>

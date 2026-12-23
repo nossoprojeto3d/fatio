@@ -36,7 +36,13 @@ function autoAdjust(p, use, pieces) {
       add('brim_type', 'outer_only', 'Borda extra na base', 'A peça é alta e apoia pouco na mesa. A borda segura e sai com a mão depois.');
       if (num(c.brim_width) < 5) add('brim_width', 5, 'Largura da borda', 'Precisa de 5 mm para segurar bem.');
     }
-    if (pieces.some(x => x.base < 20)) warnings.push('A peça quase não encosta na mesa nesta posição. Vire no Bambu Studio para apoiar o lado mais plano.');
+    // Com pausa ou troca de cor por altura não sugere virar: a pausa cairia no lugar errado.
+    const turn = p.fixedLayers ? [] : pieces.filter(x => x.virar);
+    for (const x of turn) {
+      const name = pieces.length > 1 && (p.objects.find(o => o.id === x.id) || {}).name;
+      warnings.push((name ? '"' + name + '"' : 'Esta peça') + ' imprime melhor ' + (x.virar === 'invertida' ? 'de cabeça para baixo' : 'apoiada em outro lado, mais plano') + ': encosta mais na mesa e fica com menos partes no ar. Vire no Bambu Studio.');
+    }
+    if (pieces.some(x => x.base < 20 && !turn.includes(x))) warnings.push('A peça quase não encosta na mesa nesta posição. Vire no Bambu Studio para apoiar o lado mais plano.');
     if (pieces.some(x => x.base < 500) && num(c.initial_layer_speed) > 30) add('initial_layer_speed', 30, 'Primeira camada mais lenta', 'A base é pequena. Devagar, ela gruda melhor na mesa.');
     // 40% do bico é a camada "fina" padrão da Bambu (0,16 no bico 0.4). Só ajuda em superfície curva.
     const fine = +(nozzle * 0.4).toFixed(2);

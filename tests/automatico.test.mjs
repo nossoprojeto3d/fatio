@@ -50,6 +50,20 @@ test("a posição na mesa conta: o T de pé precisa de suporte, virado não", as
   assert.equal((await analyze(await caixas(T, "1 0 0 0 -1 0 0 0 -1 0 0 0")))[0].suporte, 0)
 })
 
+test("avisa quando a peça imprime melhor virada, e só quando o ganho é claro", async () => {
+  const mesa = [[0, 0, 20, 40, 40, 25], [15, 15, 0, 25, 25, 20]]
+  const [r] = await analyze(await caixas(mesa))
+  assert.equal(r.virar, "invertida")
+  assert.equal((await analyze(await caixas(mesa, "1 0 0 0 -1 0 0 0 -1 0 0 0")))[0].virar, "")
+  assert.equal((await analyze(await caixas(mesa, "1 0 0 0 0 1 0 -1 0 0 0 0")))[0].virar, "outro")
+  // Vara fina com aba: nenhum lado apoia bem, então não sugere.
+  assert.equal((await analyze(await caixas([[0, 0, 0, 4, 4, 60], [4, 0, 50, 44, 4, 53]])))[0].virar, "")
+  const { p } = await exemplo()
+  assert.match(autoAdjust(p, "dia", [r]).warnings.join(), /de cabeça para baixo/)
+  p.fixedLayers = true
+  assert.doesNotMatch(autoAdjust(p, "dia", [r]).warnings.join(), /cabeça/)
+})
+
 const exemplo = async (cfg = {}) => {
   const buf = await makeExample(), p = await openProject(buf)
   Object.assign(p.cfg, cfg)

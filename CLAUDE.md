@@ -63,7 +63,10 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
   - Suporte: conta como "no ar" o que passa de 30° sem apoio, fora vão de até 10 mm entre dois apoios e bolso fechado por dentro. Conferido com o Bambu Studio 2.9 em 6 arquivos: onde acusou, ele gerou suporte. O `analise.js` pode deixar passar partes muito pequenas.
   - Pausa, troca de cor por altura ou camada variável travam a altura de camada (vale para a IA também): mudar tiraria a troca do lugar.
   - Os números das regras (paredes 2/3/4/3, preenchimento 15% e 25%, topo de 0,8 mm, borda de 5 mm, primeira camada a 30 mm/s) são escolha nossa, não são da Bambu.
-  - Não vira a peça nem conserta malha: só avisa. Por isso a tela nunca promete resultado perfeito.
+  - Cada ajuste tem um ✓ e a linha toda é tocável (escolhido em 23/12/2026). Descartadas: chave liga/desliga (disputa com o botão de baixar e convida o iniciante a mexer) e link "Escolher o que muda" (um toque a mais). Trocar o uso ou o arquivo marca tudo de novo.
+  - Posição da peça (`betterSide` em `analise.js`): só avisa, não vira, porque virar muda a face que fica bonita e tira do lugar as pausas. Avisa quando outro lado apoia no mínimo 4 cm² e não menos que hoje, e deixa no máximo 30% da área no ar. Fica calado se o projeto tem pausa ou troca de cor por altura. Nos 101 projetos do Mac avisou em 2, e nos 2 o Bambu Studio escolheu a mesma posição. Não copie a orientação automática dele sem esse filtro: ela pôs a varinha em pé com 265 mm, acima do que a A1 imprime.
+  - A busca de posição demora mais, então o worker manda as medidas primeiro e a posição depois.
+  - Não conserta malha: só avisa. Por isso a tela nunca promete resultado perfeito.
 - Tela enxuta (23/12/2026): saíram a barra de etapas e os campos impressora, bico, AMS, filamento e prioridade: o que importa vem do arquivo. Marca e "O que você quer melhorar?" ficam só na tela da IA. A preferência antiga guardada no navegador é mantida inteira; só `brand` é regravada.
 - Aviso flutuante só para erro. O resto aparece no próprio título, porque o aviso cobria o topo no celular.
 - No navegador de dentro do Instagram e do Facebook aparece um aviso para abrir no navegador, porque o download pode falhar lá. Falta testar num celular de verdade.
@@ -83,7 +86,7 @@ Usado pelo `/conferir-site` com `npm run dev`, no celular (390px) e no desktop (
 1. O app abre sem erros no console e a cena 3D da home anima.
 2. "Ver um exemplo" mostra 3 ajustes e o botão "Agora com o meu arquivo".
 3. Enviar um `.3mf` de teste. Se não houver na máquina, pergunte ao usuário qual usar. Aparecem miniatura, impressora, bico, filamento e os ajustes.
-4. Trocar "Para que serve a peça?" refaz a lista na hora.
+4. Trocar "Para que serve a peça?" refaz a lista na hora. Desmarcar um ajuste muda a contagem, e o arquivo baixado mantém o valor original dele; sem nenhum marcado, o botão trava.
 5. Baixar: o título vira "Arquivo baixado." e o `-ajustado.3mf` abre com os valores mostrados.
 6. "Quero refinar com a minha IA": copiar o resumo, colar um JSON com uma chave fora da faixa (aparece ignorada), desmarcar um ajuste e baixar. O arquivo sai com o automático mais o que foi marcado.
 7. Enviar um arquivo que não é 3MF mostra o erro na tela.
