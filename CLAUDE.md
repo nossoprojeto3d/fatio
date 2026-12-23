@@ -41,6 +41,19 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
 
 - O arquivo do usuário nunca sai do navegador. Não adicione chamada a servidor nem envie o 3MF, o nome dele, o resumo ou a resposta para a medição.
 - Só entram ajustes da lista de chaves conhecidas, dentro de faixas seguras (~55 chaves). Ao adicionar uma chave, defina a faixa e escreva o teste.
+- **Ponto crítico: os valores gravados no 3MF** (23/12/2026). Na dúvida, recuse: um valor errado estraga a peça ou força a impressora. Os limites saem do próprio projeto (`limitsFor` em `threemf.js`):
+  - Temperatura do bico: `nozzle_temperature_range_low/high` do filamento; sem a faixa no arquivo, 20 °C para cada lado do valor atual.
+  - Mesa: 15 °C para cada lado do valor atual, com teto de 80 °C na A1 mini e 100 °C nas outras (ficha da Bambu; a P2S vai a 110, mas ficamos no menor). Mesa em 0 quer dizer não indicada para o filamento: não altera.
+  - Altura de camada: `min_layer_height`/`max_layer_height` do arquivo; sem eles, 20% a 70% do bico. O limite fixo antigo (0,32) deixava passar 0,32 no bico 0.2 e barrava 0,4 no 0.8.
+  - Vazão: até 25% acima do perfil (margem nossa, não é número da Bambu).
+  - Valor igual ao que já está no arquivo nunca é recusado.
+- Projeto com materiais misturados exige um valor por filamento. Um valor único levava o PETG para a temperatura do PLA.
+- Impressora de dois bicos tem mais de uma posição por filamento; `filament_self_index` diz de quem é cada uma. Testado só com projeto simulado, falta um arquivo real de H2D ou X2D.
+- `rectilinear` não existe no preenchimento do Bambu Studio (ele fatia como cubic, sem avisar): gravamos `zig-zag`. Antes de aceitar um nome novo, confira em `PrintConfig.cpp` do BambuStudio.
+- O fatiamento antigo (G-code, md5, relação e dados em `slice_info.config`) sai do arquivo ajustado, para ninguém imprimir a versão velha. O `custom_gcode_per_layer.xml` fica: são as pausas e trocas de cor da pessoa.
+- Impressora, bico e filamento do resumo são os do arquivo, mesmo fora das listas da tela. Nunca volte a usar o valor anterior do formulário no lugar: a IA recebia a impressora errada.
+- O input de arquivo não tem `accept` de propósito (o iPhone poderia bloquear o .3mf), e os campos têm 16px até 1024px (senão o iPhone dá zoom).
+- Objetivo do app (Junior, 23/12/2026): quem não sabe fatiar entra com o arquivo e sai com ele pronto, sem sair do Fatiô e **sem nenhum custo para nós** (nada de IA paga por nós nem servidor). Próximo passo: modo automático no navegador, com a IA da própria pessoa como opção discreta.
 - Toda chave alterada precisa entrar em `different_settings_to_system` (posição 0 para processo, uma por filamento, última para impressora). Sem isso, o Bambu Studio volta a chave para o valor do perfil do sistema ao abrir o projeto. Ao adicionar uma chave de filamento, inclua em `FILAMENT_KEYS` no `threemf.js`.
 - O `.env` vai para o repositório de propósito, porque o ID do Analytics é público. Segredo de verdade vai em `.env.local`.
 - Componente novo do shadcn: `npx shadcn@latest add <nome>` (o MCP do shadcn está instalado). O `components.json` existe (new-york, Tailwind v4, alias `@`). Depois de adicionar, confira o import do `cn` no arquivo novo.

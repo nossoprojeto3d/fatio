@@ -59,7 +59,7 @@ const LOGO = import.meta.env.BASE_URL + "logo.png"
 const INSTAGRAM = "https://instagram.com/nossoprojeto3d"
 
 const OPT = {
-  printer: ["Bambu Lab A1", "Bambu Lab A1 mini", "Bambu Lab P1S", "Bambu Lab P1P", "Bambu Lab X1 Carbon", "Bambu Lab X1E", "Bambu Lab H2D"],
+  printer: ["Bambu Lab A1", "Bambu Lab A1 mini", "Bambu Lab P1S", "Bambu Lab P1P", "Bambu Lab P2S", "Bambu Lab P3C", "Bambu Lab X1", "Bambu Lab X1 Carbon", "Bambu Lab X1E", "Bambu Lab X2D", "Bambu Lab A2L", "Bambu Lab H2S", "Bambu Lab H2D", "Bambu Lab H2D Pro", "Bambu Lab H2C", "Bambu Lab H3C"],
   nozzle: ["0.2", "0.4", "0.6", "0.8"],
   ams: ["AMS lite (4 cores)", "AMS (4 cores)", "Mais de um AMS", "Sem AMS (1 cor)"],
   type: ["PLA", "PLA Silk", "PLA Matte", "PLA-CF", "PETG", "ABS", "ASA", "TPU", "PC", "PA"],
@@ -156,8 +156,8 @@ function SelectField({
       <Label htmlFor={id} className="text-[13px] font-normal text-muted-foreground">
         {label}
       </Label>
-      <NativeSelect id={id} name={id} value={value} onChange={(e) => onChange(e.target.value)} className="h-10 bg-background/60 dark:bg-background/60">
-        {options.map((o) => (
+      <NativeSelect id={id} name={id} value={value} onChange={(e) => onChange(e.target.value)} className="h-10 bg-background/60 max-lg:text-base dark:bg-background/60">
+        {(options.includes(value) ? options : [value, ...options]).map((o) => (
           <option key={o} value={o}>
             {o}
           </option>
@@ -411,9 +411,10 @@ export default function App() {
       const match = OPT.printer.filter((o) => low.startsWith(o.toLowerCase())).sort((a, b) => b.length - a.length)[0]
       setForm((f) => ({
         ...f,
-        printer: match ?? f.printer,
-        nozzle: OPT.nozzle.includes(d.nozzle) ? d.nozzle : f.nozzle,
-        filType: d.types[0] && OPT.type.includes(d.types[0]) ? d.types[0] : f.filType,
+        // Vale o que está no arquivo, mesmo fora das listas: o resumo nunca pode citar outra impressora ou filamento.
+        printer: match ?? (d.printer || f.printer),
+        nozzle: d.nozzle || f.nozzle,
+        filType: d.types.length ? [...new Set(d.types)].join(" + ") : f.filType,
       }))
       setProject(p)
       setFileName(name)
@@ -564,7 +565,7 @@ export default function App() {
           id="file"
           name="file"
           type="file"
-          accept=".3mf"
+          // Sem accept de propósito: o iPhone não conhece .3mf e deixaria o arquivo apagado. O nome é conferido no onFile.
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
@@ -788,7 +789,7 @@ export default function App() {
                           {project.sliced && (
                             <p className="-mt-2 flex items-center gap-2 px-1 text-[13px] text-warn">
                               <Warning weight="duotone" className="size-4 shrink-0" />
-                              Já fatiado: depois de ajustar, fatie de novo no Bambu Studio.
+                              O fatiamento antigo sai do arquivo: fatie de novo no Bambu Studio.
                             </p>
                           )}
 
@@ -818,7 +819,7 @@ export default function App() {
                                   id="fNotes"
                                   name="notes"
                                   autoComplete="off"
-                                  className="h-10 bg-background/60 dark:bg-background/60"
+                                  className="h-10 bg-background/60 md:text-base lg:text-sm dark:bg-background/60"
                                   placeholder="Ex.: encaixe justo, vai ficar ao sol…"
                                   value={form.notes}
                                   onChange={(e) => set("notes", e.target.value)}
@@ -907,7 +908,7 @@ export default function App() {
                           autoComplete="off"
                           onChange={(e) => setPaste(e.target.value)}
                           className={cn(
-                            "field-sizing-fixed min-h-28 resize-none bg-background/60 font-mono text-[12.5px] dark:bg-background/60",
+                            "field-sizing-fixed min-h-28 resize-none bg-background/60 font-mono text-base md:text-base lg:text-[12.5px] dark:bg-background/60",
                             applied ? "h-28 lg:h-auto lg:flex-1" : "h-48 flex-1"
                           )}
                           placeholder={'Cole aqui a resposta inteira, por exemplo:\n{"alteracoes":[{"chave":"layer_height","valor":"0.16","motivo":"mais detalhe nas curvas"}]}'}

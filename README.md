@@ -10,9 +10,9 @@ App web que deixa a IA configurar o projeto do Bambu Studio. Você envia o `.3mf
 2. **Resumo:** com impressora, bico, AMS, tipo e marca do filamento, uso da peça, prioridade e observações, o app monta um texto para você colar numa conversa com o Claude.
 3. **Resposta:** o Claude responde com um JSON de ajustes. Você cola no app, desmarca o que não quiser e baixa o `-ajustado.3mf`.
 
-Só entram na lista as configurações conhecidas e dentro de faixas seguras (cerca de 55 chaves). O que estiver fora disso aparece como ignorado. Se um objeto tem ajuste próprio que vence o valor global, o app avisa e oferece remover esse ajuste.
+Só entram na lista as configurações conhecidas e dentro de faixas seguras para aquele projeto (cerca de 55 chaves): a temperatura segue a faixa do filamento e a altura de camada segue o bico, lidas do próprio arquivo. O que estiver fora disso aparece como ignorado. Se um objeto tem ajuste próprio que vence o valor global, o app avisa e oferece remover esse ajuste.
 
-Marcas de filamento disponíveis: Multifila, Volt3D, Bambu Lab, 3D Lab, Polymaker, eSun, Sunlu, Creality, Elegoo, Overture, Hatchbox, Prusament, Anycubic e Outros (o resumo pede ao Claude um perfil genérico e conservador).
+Marcas de filamento disponíveis: Multifila, Voolt3D, Bambu Lab, 3D Lab, Polymaker, eSun, Sunlu, Creality, Elegoo, Overture, Hatchbox, Prusament, Anycubic e Outros (o resumo pede ao Claude um perfil genérico e conservador).
 
 ## Layout
 
@@ -77,5 +77,4 @@ Para publicar na mão, rode `npm run build` e publique o conteúdo de `dist`. O 
 
 ## Limitações conhecidas
 
-- A logo e o ícone da aba vêm do site do catálogo. Para não depender dele, coloque uma cópia da logo em `public/` e troque os endereços no `index.html`.
 - A prévia do link no WhatsApp só aparece depois de publicado, e o WhatsApp guarda a prévia antiga (use `?v=2` no link para atualizar).

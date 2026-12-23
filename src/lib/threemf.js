@@ -3,6 +3,8 @@
 'use strict';
 const CFG_PATH = 'Metadata/project_settings.config';
 const MS_PATH = 'Metadata/model_settings.config';
+const SLICE_PATH = 'Metadata/slice_info.config';
+const OLD_SLICE = /^Metadata\/(plate_\d+\.gcode(\.md5)?|_rels\/model_settings\.config\.rels)$/;
 const enc = new TextEncoder();
 const dec = new TextDecoder('utf-8');
 
@@ -118,7 +120,7 @@ function writeZip(items) {
 
 /* ---------- Configurações que o app sabe alterar ---------- */
 const GROUPS = ['Qualidade', 'Resistência', 'Suporte', 'Aderência', 'Velocidade', 'Temperatura', 'Resfriamento', 'Multicor'];
-const PATTERNS = ['grid', 'gyroid', 'honeycomb', 'cubic', 'adaptivecubic', 'supportcubic', 'line', 'rectilinear', 'alignedrectilinear', 'triangles', 'tri-hexagon', 'lightning', '3dhoneycomb', 'concentric', 'hilbertcurve', 'archimedeanchords', 'octagramspiral', 'crosshatch', 'zig-zag'];
+const PATTERNS = ['grid', 'gyroid', 'honeycomb', 'cubic', 'adaptivecubic', 'supportcubic', 'line', 'alignedrectilinear', 'triangles', 'tri-hexagon', 'lightning', '3dhoneycomb', 'concentric', 'hilbertcurve', 'archimedeanchords', 'octagramspiral', 'crosshatch', 'zig-zag'];
 const S = {};
 function def(key, label, group, type, o) { S[key] = Object.assign({ key, label, group, type }, o || {}); }
 def('layer_height', 'Altura de camada', 'Qualidade', 'num', { min: 0.05, max: 0.32, unit: ' mm' });
@@ -153,7 +155,8 @@ def('default_acceleration', 'Aceleração padrão', 'Velocidade', 'num', { min: 
 def('nozzle_temperature', 'Temperatura do bico', 'Temperatura', 'int', { min: 160, max: 300, unit: ' °C' });
 def('nozzle_temperature_initial_layer', 'Temperatura do bico (1ª camada)', 'Temperatura', 'int', { min: 160, max: 300, unit: ' °C' });
 ['hot_plate_temp:Mesa lisa', 'hot_plate_temp_initial_layer:Mesa lisa (1ª camada)', 'textured_plate_temp:Mesa texturizada', 'textured_plate_temp_initial_layer:Mesa texturizada (1ª camada)',
- 'cool_plate_temp:Mesa fria', 'cool_plate_temp_initial_layer:Mesa fria (1ª camada)', 'eng_plate_temp:Mesa engenharia', 'eng_plate_temp_initial_layer:Mesa engenharia (1ª camada)'
+ 'cool_plate_temp:Mesa fria', 'cool_plate_temp_initial_layer:Mesa fria (1ª camada)', 'eng_plate_temp:Mesa engenharia', 'eng_plate_temp_initial_layer:Mesa engenharia (1ª camada)',
+ 'supertack_plate_temp:Mesa SuperTack', 'supertack_plate_temp_initial_layer:Mesa SuperTack (1ª camada)'
 ].forEach(s => { const [k, l] = s.split(':'); def(k, 'Temperatura da ' + l.charAt(0).toLowerCase() + l.slice(1), 'Temperatura', 'int', { min: 0, max: 120, unit: ' °C' }); });
 def('fan_min_speed', 'Ventoinha mínima', 'Resfriamento', 'int', { min: 0, max: 100, unit: '%' });
 def('fan_max_speed', 'Ventoinha máxima', 'Resfriamento', 'int', { min: 0, max: 100, unit: '%' });
@@ -164,7 +167,39 @@ def('filament_max_volumetric_speed', 'Vazão máxima do filamento', 'Resfriament
 def('enable_prime_tower', 'Torre de limpeza (prime tower)', 'Multicor', 'bool');
 def('prime_tower_width', 'Largura da torre de limpeza', 'Multicor', 'num', { min: 10, max: 100, unit: ' mm' });
 
-function coerceOne(spec, v) {
+/* Limites que dependem do projeto, sempre do lado que protege a impressora e a peça. Cada valor numa chave
+   por filamento tem o seu filamento: nas impressoras de dois bicos há mais de uma posição por filamento, e
+   filament_self_index diz de quem é cada uma. */
+const asList = v => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
+function filamentAt(cfg, i, len) {
+  const self = asList(cfg.filament_self_index);
+  return self.length === len ? Number(self[i]) - 1 : i;
+}
+function limitsFor(cfg, spec, i, len) {
+  const { key } = spec, cur = Number(asList(cfg[key])[i]);
+  if (/^nozzle_temperature/.test(key)) {
+    const f = filamentAt(cfg, i, len);
+    const lo = Number(asList(cfg.nozzle_temperature_range_low)[f]), hi = Number(asList(cfg.nozzle_temperature_range_high)[f]);
+    return lo > 0 && hi > lo
+      ? { min: Math.max(spec.min, lo), max: Math.min(spec.max, hi) }
+      : { min: Math.max(spec.min, cur - 20), max: Math.min(spec.max, cur + 20) };
+  }
+  if (/_plate_temp/.test(key)) {
+    // Zero quer dizer que o fabricante não indica esta mesa para o filamento.
+    if (!cur) throw new Error('Esta mesa não é indicada para o filamento do projeto');
+    const top = /A1 mini/i.test(String(cfg.printer_model || cfg.printer_settings_id || '')) ? 80 : 100;
+    return { min: Math.max(0, cur - 15), max: Math.min(top, cur + 15) };
+  }
+  if (key === 'layer_height' || key === 'initial_layer_print_height') {
+    const nozzle = Math.min(...asList(cfg.nozzle_diameter).map(Number).filter(n => n > 0), 0.8);
+    const lows = asList(cfg.min_layer_height).map(Number).filter(n => n > 0), highs = asList(cfg.max_layer_height).map(Number).filter(n => n > 0);
+    return { min: lows.length ? Math.max(...lows) : +(nozzle * 0.2).toFixed(2), max: highs.length ? Math.min(...highs) : +(nozzle * 0.7).toFixed(2) };
+  }
+  if (key === 'filament_max_volumetric_speed') return { min: spec.min, max: +(cur * 1.25).toFixed(2) };
+  return spec;
+}
+
+function coerceOne(spec, v, cur, limits) {
   const t = spec.type;
   if (t === 'bool') {
     const s = String(v).trim().toLowerCase();
@@ -173,7 +208,9 @@ function coerceOne(spec, v) {
     throw new Error('"' + v + '" não é ligado/desligado (use 1 ou 0)');
   }
   if (t === 'enum') {
-    const s = String(v).trim();
+    let s = String(v).trim();
+    // O Bambu Studio chama de "zig-zag" o que a tela dele mostra como Rectilinear; com o outro nome ele usa cubic.
+    if (spec.key === 'sparse_infill_pattern' && /^rectilinear$/i.test(s)) s = 'zig-zag';
     const hit = spec.list.find(x => x.toLowerCase() === s.toLowerCase());
     if (!hit) throw new Error('"' + s + '" não é aceito aqui. Opções: ' + spec.list.join(', '));
     return hit;
@@ -182,7 +219,9 @@ function coerceOne(spec, v) {
   const n = Number(raw);
   if (raw === '' || !Number.isFinite(n)) throw new Error('"' + v + '" não é um número');
   if (t === 'int' && !Number.isInteger(n)) throw new Error('"' + v + '" precisa ser inteiro');
-  if (n < spec.min || n > spec.max) throw new Error(n + ' fica fora do limite seguro (' + spec.min + ' a ' + spec.max + ')');
+  if (n === parseFloat(cur)) return String(cur);
+  const { min, max } = limits();
+  if (!(n >= min && n <= max)) throw new Error(n + ' fica fora do limite seguro deste projeto (' + min + ' a ' + max + ')');
   if (t === 'pct') return n + '%';
   return String(+n.toFixed(4));
 }
@@ -194,21 +233,31 @@ function unwrap(raw) {
   if (Array.isArray(raw) && raw.length === 1) return raw[0];
   return raw;
 }
-function coerce(spec, raw, before) {
+const materials = cfg => [...new Set(asList(cfg.filament_type).map(String))];
+function coerce(spec, raw, cfg) {
   raw = unwrap(raw);
+  const before = cfg[spec.key], len = Array.isArray(before) ? before.length : 1;
+  const one = (v, i) => coerceOne(spec, v, asList(before)[i], () => limitsFor(cfg, spec, i, len));
   if (Array.isArray(before)) {
-    const vals = Array.isArray(raw) ? raw : Array(before.length).fill(raw);
-    if (vals.length !== before.length) throw new Error('Esta configuração é por filamento e precisa de ' + before.length + ' valores (ou um só para todos)');
-    return vals.map(x => coerceOne(spec, x));
+    const perFilament = FILAMENT_KEYS.has(spec.key), nFil = asList(cfg.filament_type).length;
+    if (!Array.isArray(raw)) {
+      if (perFilament && materials(cfg).length > 1) throw new Error('O projeto mistura ' + materials(cfg).join(' e ') + ': esta configuração precisa de um valor para cada filamento');
+      raw = Array(len).fill(raw);
+    } else if (perFilament && raw.length === nFil && len !== nFil && asList(cfg.filament_self_index).length === len) {
+      const each = raw;
+      raw = before.map((_, i) => each[filamentAt(cfg, i, len)]);
+    }
+    if (raw.length !== len) throw new Error('Esta configuração precisa de ' + len + ' valores (veio ' + raw.length + ')');
+    return raw.map(one);
   }
   if (Array.isArray(raw)) throw new Error('Esta configuração recebe um único valor');
-  return coerceOne(spec, raw);
+  return one(raw, 0);
 }
 function fmtVal(spec, v) {
   const unit = spec && spec.unit ? spec.unit : '';
   const one = x => String(x) + (/%$/.test(String(x)) ? '' : unit);
   if (Array.isArray(v)) {
-    if (v.every(x => x === v[0])) return one(v[0]) + (v.length > 1 ? '  (×' + v.length + ' filamentos)' : '');
+    if (v.every(x => x === v[0])) return one(v[0]) + (v.length > 1 ? '  (×' + v.length + (FILAMENT_KEYS.has(spec && spec.key) ? ' filamentos)' : ' bicos)') : '');
     return v.map(one).join(' | ');
   }
   return one(v);
@@ -290,6 +339,7 @@ function buildSummary(p, f, fileName) {
   L.push('Uso da peça: ' + f.use);
   L.push('Prioridade: ' + f.prio);
   if (f.notes) L.push('Observações: ' + f.notes);
+  if (p.cfg.curr_bed_type) L.push('Mesa em uso: ' + p.cfg.curr_bed_type + ' (só a temperatura desta mesa vale)');
   L.push('');
   L.push('Projeto: ' + (fileName || 'sem nome') + (p.app ? ' | ' + p.app : '') + ' | ' + (p.plates || 1) + ' placa(s) | ' + p.objects.length + ' objeto(s)');
   if (p.objects.length) L.push('Objetos: ' + p.objects.slice(0, 12).map(o => o.name).join(', ') + (p.objects.length > 12 ? ' ...' : ''));
@@ -304,14 +354,16 @@ function buildSummary(p, f, fileName) {
     L.push('# ' + g);
     for (const k of keys) {
       const v = p.cfg[k];
-      L.push(k + ' = ' + (Array.isArray(v) ? '[' + v.join(', ') + '] (por filamento)' : v));
+      L.push(k + ' = ' + (!Array.isArray(v) ? v : FILAMENT_KEYS.has(k) ? '[' + v.join(', ') + '] (por filamento)' : v.length > 1 ? '[' + v.join(', ') + '] (por bico)' : v[0]));
     }
   }
   L.push('');
   L.push('Se precisar, pesquise as recomendações do fabricante do filamento e as especificações da impressora antes de responder.');
   L.push('Responda SOMENTE com um bloco de código JSON neste formato:');
   L.push('{"resumo":"uma frase","alteracoes":[{"chave":"layer_height","valor":"0.16","motivo":"explicação curta"}]}');
-  L.push('Regras: use apenas chaves da lista acima; mantenha o mesmo formato de valor (ex.: "15%" para densidade); numa chave por filamento, um valor único vale para todos os filamentos; liste só o que realmente deve mudar.');
+  L.push('Regras: use apenas chaves da lista acima; mantenha o mesmo formato de valor (ex.: "15%" para densidade); ' + (materials(p.cfg).length > 1
+    ? 'o projeto mistura materiais: numa chave por filamento, mande uma lista com um valor para cada filamento, na ordem acima;'
+    : 'numa chave por filamento, um valor único vale para todos os filamentos;') + ' liste só o que realmente deve mudar.');
   return L.join('\n');
 }
 
@@ -329,6 +381,7 @@ function extractJson(text) {
 function evaluateChanges(p, data) {
   const list = Array.isArray(data) ? data : (data && (data.alteracoes || data.changes));
   if (!Array.isArray(list)) throw new Error('O JSON não tem a lista "alteracoes".');
+  const seen = new Set();
   return list.map(it => {
     const key = String((it && (it.chave ?? it.key)) ?? '').trim();
     const spec = S[key];
@@ -338,7 +391,9 @@ function evaluateChanges(p, data) {
     if (!(key in p.cfg)) { r.msg = 'Esta chave não existe neste projeto.'; return r; }
     const raw = it.valor ?? it.value;
     if (raw === undefined || raw === null) { r.msg = 'Item sem valor.'; return r; }
-    try { r.after = coerce(spec, raw, p.cfg[key]); } catch (e) { r.msg = e.message; return r; }
+    try { r.after = coerce(spec, raw, p.cfg); } catch (e) { r.msg = e.message; return r; }
+    if (seen.has(key)) { r.msg = 'Chave repetida na resposta: vale a primeira.'; return r; }
+    seen.add(key);
     const wasNum = x => typeof x === 'number';
     if (Array.isArray(r.before) ? wasNum(r.before[0]) : wasNum(r.before)) {
       r.after = Array.isArray(r.after) ? r.after.map(Number) : Number(r.after);
@@ -353,7 +408,7 @@ function evaluateChanges(p, data) {
 const FILAMENT_KEYS = new Set([
   'nozzle_temperature', 'nozzle_temperature_initial_layer', 'hot_plate_temp', 'hot_plate_temp_initial_layer',
   'textured_plate_temp', 'textured_plate_temp_initial_layer', 'cool_plate_temp', 'cool_plate_temp_initial_layer',
-  'eng_plate_temp', 'eng_plate_temp_initial_layer', 'fan_min_speed', 'fan_max_speed', 'overhang_fan_speed',
+  'eng_plate_temp', 'eng_plate_temp_initial_layer', 'supertack_plate_temp', 'supertack_plate_temp_initial_layer', 'fan_min_speed', 'fan_max_speed', 'overhang_fan_speed',
   'close_fan_the_first_x_layers', 'slow_down_layer_time', 'filament_max_volumetric_speed'
 ]);
 /* Ao abrir o projeto, o Bambu Studio volta ao valor do perfil do sistema toda chave que não estiver listada em
@@ -381,12 +436,16 @@ async function buildModified(p, accepted, opts) {
   markDifferent(cfg, accepted.map(c => c.key));
   const rep = new Map();
   rep.set(CFG_PATH, JSON.stringify(cfg, null, 4));
-  if (o.removeOverrides && p.modelXml) {
-    const keys = new Set(accepted.map(c => c.key));
-    rep.set(MS_PATH, stripOverrides(p.modelXml, keys));
-  }
+  let modelXml = p.modelXml;
+  if (o.removeOverrides) modelXml = stripOverrides(modelXml, new Set(accepted.map(c => c.key)));
+  // O G-code antigo não tem os ajustes: sai do arquivo para ninguém imprimir a versão velha sem querer.
+  modelXml = modelXml.replace(/(key="gcode_file"\s+value=")[^"]*"/g, '$1"');
+  if (modelXml !== p.modelXml) rep.set(MS_PATH, modelXml);
+  const sliceE = findEntry(p.zip, SLICE_PATH);
+  if (sliceE) rep.set(SLICE_PATH, dec.decode(await readEntry(p.zip, sliceE)).replace(/[ \t]*<plate>[\s\S]*?<\/plate>[ \t]*\r?\n?/g, ''));
   const items = [];
   for (const e of p.zip.entries) {
+    if (OLD_SLICE.test(e.name)) continue;
     if (rep.has(e.name)) items.push(await newItem(e.nameBytes, rep.get(e.name), e));
     else items.push({ nameBytes: e.nameBytes, flags: e.flags & 0x0800, method: e.method, time: e.time, date: e.date, crc: e.crc, csize: e.csize, usize: e.usize, data: rawData(p.zip, e) });
   }
@@ -407,10 +466,12 @@ async function makeExample() {
     printer_model: 'Bambu Lab A1', printer_settings_id: 'Bambu Lab A1 0.4 nozzle', nozzle_diameter: ['0.4'],
     filament_type: ['PLA', 'PLA', 'PLA', 'PLA'], filament_settings_id: ['Multifila PLA', 'Multifila PLA', 'Multifila PLA', 'Multifila PLA'],
     filament_colour: ['#FFFFFF', '#1A1A1A', '#D8452E', '#2F6DB5'],
+    min_layer_height: ['0.08'], max_layer_height: ['0.28'], curr_bed_type: 'Textured PEI Plate',
     layer_height: '0.2', initial_layer_print_height: '0.2', wall_loops: '2', top_shell_layers: '5', bottom_shell_layers: '3',
     sparse_infill_density: '15%', sparse_infill_pattern: 'grid', top_one_wall_type: 'all top', enable_support: '0', support_type: 'normal(auto)', support_threshold_angle: '30',
     brim_type: 'auto_brim', brim_width: '5', initial_layer_speed: '50', outer_wall_speed: '200', inner_wall_speed: '300', sparse_infill_speed: '270',
     nozzle_temperature: ['220', '220', '220', '220'], nozzle_temperature_initial_layer: ['220', '220', '220', '220'],
+    nozzle_temperature_range_low: ['190', '190', '190', '190'], nozzle_temperature_range_high: ['240', '240', '240', '240'],
     textured_plate_temp: ['55', '55', '55', '55'], hot_plate_temp: ['55', '55', '55', '55'],
     fan_min_speed: ['100', '100', '100', '100'], overhang_fan_speed: ['100', '100', '100', '100'],
     enable_prime_tower: '1', prime_tower_width: '35',
