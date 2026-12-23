@@ -1,0 +1,123 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { openProject, makeExample, buildModified, applyChanges, evaluateChanges } from "../src/lib/threemf.js"
+import { analyze } from "../src/lib/analise.js"
+import { autoAdjust } from "../src/lib/automatico.js"
+
+/* Monta um 3MF só com caixas, trocando a geometria do exemplo. */
+const caixas = async (boxes, transform = "1 0 0 0 1 0 0 0 1 0 0 0") => {
+  const vs = [], ts = []
+  boxes.forEach(([a, b, c, d, e, f], n) => {
+    for (const z of [c, f]) for (const [x, y] of [[a, b], [d, b], [d, e], [a, e]]) vs.push(`<vertex x="${x}" y="${y}" z="${z}"/>`)
+    for (const t of [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]])
+      ts.push(`<triangle v1="${t[0] + n * 8}" v2="${t[1] + n * 8}" v3="${t[2] + n * 8}"/>`)
+  })
+  const xml = new TextEncoder().encode(`<model><resources><object id="2"><mesh><vertices>${vs.join("")}</vertices><triangles>${ts.join("")}</triangles></mesh></object></resources><build><item objectid="2" transform="${transform}"/></build></model>`)
+  const name = new TextEncoder().encode("3D/3dmodel.model")
+  const local = new Uint8Array(30 + name.length), cd = new Uint8Array(46 + name.length), fim = new Uint8Array(22)
+  const l = new DataView(local.buffer), c = new DataView(cd.buffer), f = new DataView(fim.buffer)
+  l.setUint32(0, 0x04034b50, true); l.setUint16(26, name.length, true); local.set(name, 30)
+  c.setUint32(0, 0x02014b50, true); c.setUint32(20, xml.length, true); c.setUint32(24, xml.length, true); c.setUint16(28, name.length, true); cd.set(name, 46)
+  f.setUint32(0, 0x06054b50, true); f.setUint16(8, 1, true); f.setUint16(10, 1, true); f.setUint32(12, cd.length, true); f.setUint32(16, local.length + xml.length, true)
+  return new Uint8Array(await new Blob([local, xml, cd, fim]).arrayBuffer())
+}
+const perto = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} não está perto de ${b}`)
+
+test("mede altura e apoio de um cubo", async () => {
+  const [r] = await analyze(await caixas([[0, 0, 0, 20, 20, 20]]))
+  assert.equal(r.altura, 20)
+  perto(r.base, 400, 25)
+  assert.equal(r.suporte, 0)
+})
+
+test("aba no ar pede suporte; vão curto entre dois apoios, não", async () => {
+  const [aba] = await analyze(await caixas([[0, 0, 0, 5, 20, 30], [5, 0, 25, 25, 20, 30]]))
+  perto(aba.suporte, 400, 40)
+  const [ponte] = await analyze(await caixas([[0, 0, 0, 5, 20, 30], [13, 0, 0, 18, 20, 30], [5, 0, 25, 13, 20, 30]]))
+  assert.equal(ponte.suporte, 0)
+  const [longa] = await analyze(await caixas([[0, 0, 0, 5, 20, 30], [45, 0, 0, 50, 20, 30], [5, 0, 25, 45, 20, 30]]))
+  assert.ok(longa.suporte > 500)
+})
+
+test("bolso fechado por dentro não pede suporte", async () => {
+  const [r] = await analyze(await caixas([[0, 0, 0, 40, 40, 3], [0, 0, 3, 5, 40, 10], [35, 0, 3, 40, 40, 10], [5, 0, 3, 35, 5, 10], [5, 35, 3, 35, 40, 10], [0, 0, 10, 40, 40, 13]]))
+  assert.equal(r.suporte, 0)
+})
+
+test("a posição na mesa conta: o T de pé precisa de suporte, virado não", async () => {
+  const T = [[0, 0, 20, 40, 10, 25], [17, 0, 0, 23, 10, 20]]
+  assert.ok((await analyze(await caixas(T)))[0].suporte > 200)
+  assert.equal((await analyze(await caixas(T, "1 0 0 0 -1 0 0 0 -1 0 0 0")))[0].suporte, 0)
+})
+
+const exemplo = async (cfg = {}) => {
+  const buf = await makeExample(), p = await openProject(buf)
+  Object.assign(p.cfg, cfg)
+  return { p, pecas: await analyze(buf) }
+}
+const valores = (r) => Object.fromEntries(r.items.map((i) => [i.key, i.after]))
+
+test("o exemplo sai ajustado e o suporte é ligado", async () => {
+  const { p, pecas } = await exemplo()
+  const r = autoAdjust(p, "forca", pecas)
+  const v = valores(r)
+  assert.equal(v.enable_support, "1")
+  assert.equal(v.sparse_infill_density, "25%")
+  assert.equal(v.sparse_infill_pattern, "gyroid")
+  assert.equal(v.wall_loops, undefined, "a única peça tem paredes próprias")
+  assert.ok(r.items.every((i) => i.title && i.reason))
+  const out = await openProject(new Uint8Array(await (await buildModified(p, r.items)).arrayBuffer()))
+  assert.equal(out.cfg.enable_support, "1")
+})
+
+test("quem já ajustou bem não recebe mudança, e nada é piorado", async () => {
+  const { p, pecas } = await exemplo({ enable_support: "1", wall_loops: "6", sparse_infill_density: "60%", sparse_infill_pattern: "cubic", layer_height: "0.12", top_shell_layers: "8", initial_layer_speed: "20", ironing_type: "top" })
+  for (const uso of ["decorar", "dia", "forca", "vender"]) assert.deepEqual(valores(autoAdjust(p, uso, pecas)), {}, uso)
+})
+
+test("sem medir a peça, avisa e não mexe no suporte", async () => {
+  const { p } = await exemplo()
+  const r = autoAdjust(p, "decorar", null)
+  assert.equal(valores(r).enable_support, undefined)
+  assert.match(r.warnings.join(), /suporte/)
+})
+
+test("temperatura fora da faixa do filamento é trazida para dentro", async () => {
+  const { p, pecas } = await exemplo({ nozzle_temperature: ["260", "220", "180", "220"] })
+  assert.deepEqual(valores(autoAdjust(p, "dia", pecas)).nozzle_temperature, ["240", "220", "190", "220"])
+})
+
+test("pausa ou troca de cor por altura trava a altura de camada, no automático e na IA", async () => {
+  const { p } = await exemplo()
+  const curva = [{ id: "2", altura: 40, base: 900, suporte: 0, topoPlano: 0, curvo: 0.5 }]
+  assert.equal(valores(autoAdjust(p, "decorar", curva)).layer_height, "0.16")
+  p.fixedLayers = true
+  const r = autoAdjust(p, "decorar", curva)
+  assert.equal(valores(r).layer_height, undefined)
+  assert.match(r.warnings.join(), /troca de cor/)
+  assert.equal(evaluateChanges(p, [{ chave: "layer_height", valor: "0.16" }])[0].status, "bad")
+})
+
+test("peça alta com pouco apoio ganha borda", async () => {
+  const { p } = await exemplo()
+  const v = valores(autoAdjust(p, "decorar", [{ id: "2", altura: 100, base: 50, suporte: 0, topoPlano: 0, curvo: 0 }]))
+  assert.equal(v.brim_type, "outer_only")
+  assert.equal(v.initial_layer_speed, "30")
+})
+
+test("ABS em impressora aberta avisa", async () => {
+  const { p, pecas } = await exemplo({ filament_type: ["ABS"] })
+  assert.match(autoAdjust(p, "dia", pecas).warnings.join(), /empenar/)
+})
+
+test("refinar com a IA parte do que o automático já ajustou", async () => {
+  const { p, pecas } = await exemplo()
+  const p2 = applyChanges(p, autoAdjust(p, "forca", pecas).items)
+  const ia = evaluateChanges(p2, [{ chave: "sparse_infill_density", valor: "25%" }, { chave: "layer_height", valor: "0.16" }])
+  assert.deepEqual(ia.map((i) => i.status), ["same", "change"])
+  const out = await openProject(new Uint8Array(await (await buildModified(p2, [ia[1]])).arrayBuffer()))
+  assert.equal(out.cfg.enable_support, "1")
+  assert.equal(out.cfg.layer_height, "0.16")
+  assert.ok(out.cfg.different_settings_to_system[0].split(";").includes("sparse_infill_pattern"))
+  assert.equal(p.cfg.enable_support, "0", "o projeto original não muda")
+})

@@ -1,5 +1,5 @@
 // Medição de uso. Só liga quando há um ID configurado em .env (veja README).
-// Nunca enviamos o arquivo, o nome dele, o resumo nem a resposta do Claude: só o nome do evento
+// Nunca enviamos o arquivo, o nome dele, o resumo nem a resposta da IA: só o nome do evento
 // e contagens simples (ex.: quantas alterações foram baixadas).
 
 const GA_ID = import.meta.env.VITE_GA_ID as string | undefined

@@ -2,13 +2,11 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m, useReducedMotion } from "motion/react"
 import { toast } from "sonner"
 import {
-  ArrowCounterClockwise,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   CaretLeft,
   ChatCircleText,
-  ClipboardText,
   Check,
   CheckCircle,
   CircleNotch,
@@ -17,6 +15,7 @@ import {
   DownloadSimple,
   FileArrowUp,
   InstagramLogo,
+  MagicWand,
   UploadSimple,
   Warning,
   WarningOctagon,
@@ -37,19 +36,8 @@ import { ParceiroLateral } from "@/components/parceiro"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { ConsentBanner } from "@/components/consent-banner"
-import {
-  buildModified,
-  buildSummary,
-  detect,
-  evaluateChanges,
-  extractJson,
-  fmtVal,
-  makeExample,
-  openProject,
-  type Change,
-  type FormData3mf,
-  type Project,
-} from "@/lib/threemf"
+import { applyChanges, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, type Change, type Project } from "@/lib/threemf"
+import { autoAdjust, USES, type Peca, type UseId } from "@/lib/automatico"
 
 // A cena 3D é pesada (Three.js): carrega à parte, depois do resto da página.
 const PrintScene = lazy(() => import("@/components/print-scene"))
@@ -58,63 +46,53 @@ const PrintScene = lazy(() => import("@/components/print-scene"))
 const LOGO = import.meta.env.BASE_URL + "logo.png"
 const INSTAGRAM = "https://instagram.com/nossoprojeto3d"
 
-const OPT = {
-  printer: ["Bambu Lab A1", "Bambu Lab A1 mini", "Bambu Lab P1S", "Bambu Lab P1P", "Bambu Lab P2S", "Bambu Lab P3C", "Bambu Lab X1", "Bambu Lab X1 Carbon", "Bambu Lab X1E", "Bambu Lab X2D", "Bambu Lab A2L", "Bambu Lab H2S", "Bambu Lab H2D", "Bambu Lab H2D Pro", "Bambu Lab H2C", "Bambu Lab H3C"],
-  nozzle: ["0.2", "0.4", "0.6", "0.8"],
-  ams: ["AMS lite (4 cores)", "AMS (4 cores)", "Mais de um AMS", "Sem AMS (1 cor)"],
-  type: ["PLA", "PLA Silk", "PLA Matte", "PLA-CF", "PETG", "ABS", "ASA", "TPU", "PC", "PA"],
-  use: ["Decorativa ou visual", "Funcional, uso leve", "Funcional, com esforço mecânico", "Protótipo rápido", "Miniatura com muitos detalhes", "Para vender, acabamento caprichado"],
-  prio: ["Equilibrada", "Qualidade visual", "Resistência", "Velocidade", "Menos material"],
-}
 const BRANDS = ["Multifila", "Voolt3D", "Bambu Lab", "3D Lab", "Polymaker", "eSun", "Sunlu", "Creality", "Elegoo", "Overture", "Hatchbox", "Prusament", "Anycubic", "Outros"]
-const DEFAULT_FORM: FormData3mf = {
-  printer: "Bambu Lab A1",
-  nozzle: "0.4",
-  ams: "AMS lite (4 cores)",
-  filType: "PLA",
-  brand: "Multifila",
-  use: "Decorativa ou visual",
-  prio: "Equilibrada",
-  notes: "",
-}
 const PREFS_KEY = "ajuste3mf.prefs"
-// Campos que mudam de peça para peça: não ficam guardados no navegador e voltam ao padrão em cada visita
-// e ao ajustar outro arquivo. O resto (impressora, bico, AMS, filamento e marca) é o setup e fica salvo.
-const PIECE_FIELDS = { use: DEFAULT_FORM.use, prio: DEFAULT_FORM.prio, notes: DEFAULT_FORM.notes }
-
-type View = 1 | 2 | 3
+const IAS = [
+  { nome: "Claude", href: "https://claude.ai/new", destino: "claude.ai" },
+  { nome: "ChatGPT", href: "https://chatgpt.com/", destino: "chatgpt.com" },
+  { nome: "Gemini", href: "https://gemini.google.com/app", destino: "gemini.google.com" },
+]
+// O navegador de dentro do Instagram e do Facebook pode não baixar arquivos gerados na página.
+const NAVEGADOR_INTERNO = /Instagram|FBAN|FBAV/.test(navigator.userAgent)
 
 type Tela = "home" | "ferramenta"
 const lerTela = (): Tela => (location.hash === "#ferramenta" ? "ferramenta" : "home")
-
-const STEPS: { n: View; title: string; hint: string }[] = [
-  { n: 1, title: "Arquivo", hint: "Envie o projeto e confira a impressão" },
-  { n: 2, title: "Claude", hint: "Copie o resumo e peça os ajustes" },
-  { n: 3, title: "Aplicar", hint: "Confira as mudanças e baixe" },
-]
 
 const STATUS_LABEL = { change: "Muda", same: "Já está assim", bad: "Ignorada" } as const
 const STATUS_VARIANT = { change: "default", same: "secondary", bad: "destructive" } as const
 
 const EASE = [0.22, 1, 0.36, 1] as const
 
-function loadForm(): FormData3mf {
+const lerPrefs = () => {
   try {
-    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")
-    // Ignora campos da peça que versões antigas salvaram.
-    const f = { ...DEFAULT_FORM, ...saved, ...PIECE_FIELDS } as FormData3mf
-    if (!OPT.printer.includes(f.printer)) f.printer = DEFAULT_FORM.printer
-    if (!OPT.nozzle.includes(f.nozzle)) f.nozzle = DEFAULT_FORM.nozzle
-    if (!OPT.ams.includes(f.ams)) f.ams = DEFAULT_FORM.ams
-    if (!OPT.type.includes(f.filType)) f.filType = DEFAULT_FORM.filType
-    if (f.brand === "Volt3D") f.brand = "Voolt3D" // nome antigo, escrito errado
-    if (!BRANDS.includes(f.brand)) f.brand = DEFAULT_FORM.brand
-    if (!OPT.use.includes(f.use)) f.use = DEFAULT_FORM.use
-    if (!OPT.prio.includes(f.prio)) f.prio = DEFAULT_FORM.prio
-    return f
+    return (JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") || {}) as Record<string, unknown>
   } catch {
-    return DEFAULT_FORM
+    return {}
   }
+}
+function lerMarca() {
+  const marca = String(lerPrefs().brand ?? "")
+  if (marca === "Volt3D") return "Voolt3D" // nome antigo, escrito errado
+  return BRANDS.includes(marca) ? marca : BRANDS[0]
+}
+
+/** Mede as peças fora da tela principal, para não travar. Resolve null se não der. */
+function medir(buf: ArrayBuffer, atual: { current: Worker | null }) {
+  atual.current?.terminate()
+  return new Promise<Peca[] | null>((ok) => {
+    const w = new Worker(new URL("./lib/analise.worker.js", import.meta.url), { type: "module" })
+    atual.current = w
+    const fim = (p: Peca[] | null) => {
+      clearTimeout(prazo)
+      w.terminate()
+      ok(p)
+    }
+    const prazo = setTimeout(() => fim(null), 60000)
+    w.onmessage = (e: MessageEvent<{ pecas?: Peca[] }>) => fim(e.data.pecas ?? null)
+    w.onerror = () => fim(null)
+    w.postMessage(buf)
+  })
 }
 
 function saveBlob(blob: Blob, name: string) {
@@ -136,38 +114,7 @@ function trackSpot(e: React.PointerEvent<HTMLElement>) {
   el.style.setProperty("--my", `${e.clientY - r.top}px`)
 }
 
-function SelectField({
-  id,
-  label,
-  value,
-  options,
-  onChange,
-  className,
-}: {
-  id: string
-  label: string
-  value: string
-  options: string[]
-  onChange: (v: string) => void
-  className?: string
-}) {
-  return (
-    <Field className={cn("gap-2", className)}>
-      <Label htmlFor={id} className="text-[13px] font-normal text-muted-foreground">
-        {label}
-      </Label>
-      <NativeSelect id={id} name={id} value={value} onChange={(e) => onChange(e.target.value)} className="h-10 bg-background/60 max-lg:text-base dark:bg-background/60">
-        {(options.includes(value) ? options : [value, ...options]).map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </NativeSelect>
-    </Field>
-  )
-}
-
-/** Barra de ações da etapa, presa embaixo do painel. */
+/** Barra de ações, presa embaixo do painel. */
 function Acoes({ children }: { children: ReactNode }) {
   return (
     <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-card/95 px-4 py-3 backdrop-blur sm:px-6 lg:px-7">
@@ -176,62 +123,11 @@ function Acoes({ children }: { children: ReactNode }) {
   )
 }
 
-function Stepper({
-  view,
-  onSelect,
-  reachable,
-  done,
-}: {
-  view: View
-  onSelect: (v: View) => void
-  reachable: (v: View) => boolean
-  done: (v: View) => boolean
-}) {
-  return (
-    <nav aria-label="Etapas" className="shrink-0 lg:w-48">
-      <ol className="grid grid-cols-3 gap-1.5 lg:grid-cols-1 lg:gap-1">
-        {STEPS.map((s) => {
-          const active = view === s.n
-          const ok = done(s.n)
-          const can = reachable(s.n)
-          return (
-            <li key={s.n}>
-              <button
-                type="button"
-                disabled={!can}
-                onClick={() => onSelect(s.n)}
-                aria-current={active ? "step" : undefined}
-                className={cn(
-                  "group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed max-lg:justify-center lg:py-2.5",
-                  active ? "bg-card text-foreground shadow-[inset_0_0_0_1px_var(--hairline-strong)]" : "text-muted-foreground",
-                  can && !active && "hover:bg-card/60 hover:text-foreground"
-                )}
-              >
-                <span
-                  className={cn(
-                    "grid size-7 shrink-0 place-items-center rounded-full border font-mono text-xs transition-[background-color,border-color,color,box-shadow] duration-300",
-                    active && "border-primary bg-primary text-primary-foreground shadow-[0_0_16px_-4px_var(--primary)]",
-                    !active && ok && "border-primary/60 text-primary-ink",
-                    !active && !ok && "border-border"
-                  )}
-                >
-                  {ok && !active ? <Check weight="bold" className="size-3.5" /> : s.n}
-                </span>
-                <span className="truncate text-sm font-medium">{s.title}</span>
-              </button>
-            </li>
-          )
-        })}
-      </ol>
-    </nav>
-  )
-}
-
 function HeroTitle() {
-  const words = "Deixe a IA ajustar seu fatiamento.".split(" ")
+  const words = "Seu arquivo pronto para imprimir.".split(" ")
   return (
     <h1 id="hero-title" className="grid gap-[0.35em] font-semibold">
-      <span className="sr-only">Fatiô: deixe a IA ajustar seu fatiamento.</span>
+      <span className="sr-only">Fatiô: seu arquivo pronto para imprimir.</span>
       {/* O nome é a marca, grande e em laranja; a promessa vem logo abaixo */}
       <span aria-hidden="true" className="block overflow-hidden pb-[0.06em]">
         <m.span
@@ -271,7 +167,11 @@ export default function App() {
   const [isExample, setIsExample] = useState(false)
   const [fileError, setFileError] = useState("")
   const [dragOver, setDragOver] = useState(false)
-  const [form, setForm] = useState<FormData3mf>(loadForm)
+  const [marca, setMarca] = useState(lerMarca)
+  const [notas, setNotas] = useState("")
+  const [uso, setUso] = useState<UseId>("decorar")
+  const [pecas, setPecas] = useState<Peca[] | null>(null)
+  const [medindo, setMedindo] = useState(false)
   const [paste, setPaste] = useState("")
   const [items, setItems] = useState<Change[]>([])
   const [checked, setChecked] = useState<Record<number, boolean>>({})
@@ -280,9 +180,11 @@ export default function App() {
   const [removeOv, setRemoveOv] = useState(false)
   const [downloaded, setDownloaded] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [view, setView] = useState<View>(1)
+  const [ia, setIa] = useState(false)
   const [copied, setCopied] = useState(false)
 
+  const worker = useRef<Worker | null>(null)
+  const detalhesResumo = useRef<HTMLDetailsElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const toolRef = useRef<HTMLElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -303,15 +205,14 @@ export default function App() {
     window.scrollTo({ top: 0 })
   }, [tela])
 
-  useEffect(() => {
+  function escolherMarca(v: string) {
+    setMarca(v)
     try {
-      // Guarda só o setup; os campos da peça ficam só nesta visita.
-      const { printer, nozzle, ams, filType, brand } = form
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ printer, nozzle, ams, filType, brand }))
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ ...lerPrefs(), brand: v }))
     } catch {
       /* sem armazenamento */
     }
-  }, [form])
+  }
 
   // Arrastar um .3mf para qualquer lugar da página abre o arquivo.
   const onFileRef = useRef<(f?: File) => Promise<void>>(async () => {})
@@ -352,23 +253,21 @@ export default function App() {
     }
   }, [])
 
-  const set = <K extends keyof FormData3mf>(k: K, v: FormData3mf[K]) => setForm((f) => ({ ...f, [k]: v }))
-
-  const summary = useMemo(() => (project ? buildSummary(project, form, fileName) : ""), [project, form, fileName])
-  const detalhes = useMemo(() => {
-    if (!project) return ""
-    const n = project.objects.length
-    const placas = project.plates || 1
-    return [n === 1 ? "1 objeto" : n + " objetos", placas === 1 ? "1 placa" : placas + " placas", project.app].filter(Boolean).join(" · ")
-  }, [project])
+  const lido = useMemo(() => (project ? detect(project) : null), [project])
+  const auto = useMemo(() => (project && !medindo ? autoAdjust(project, uso, pecas) : { items: [], warnings: [] }), [project, medindo, uso, pecas])
+  // A IA parte do projeto já ajustado e só refina.
+  const base = useMemo(() => (project ? applyChanges(project, auto.items) : null), [project, auto])
+  const summary = useMemo(
+    () => (ia && base ? buildSummary(base, { brand: marca, use: USES.find((u) => u.id === uso)!.summary, notes: notas }, fileName) : ""),
+    [ia, base, marca, uso, notas, fileName]
+  )
+  const miniatura = useMemo(() => (project?.thumb ? URL.createObjectURL(project.thumb) : ""), [project])
+  useEffect(() => () => URL.revokeObjectURL(miniatura), [miniatura])
 
   const selected = items.filter((it, i) => it.status === "change" && checked[i])
   const conflictItems = selected.filter((it) => it.conflicts.length > 0)
   const counts = { change: 0, same: 0, bad: 0 }
   items.forEach((it) => counts[it.status]++)
-
-  const reachable = (v: View) => v === 1 || !!project
-  const done = (v: View) => (v === 1 ? !!project : v === 2 ? applied : downloaded)
 
   function abrirFerramenta() {
     if (location.hash === "#ferramenta") return
@@ -395,46 +294,52 @@ export default function App() {
     if (top < 0 || top > window.innerHeight * 0.5) el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" })
   }
 
-  function goTo(v: View) {
-    if (!reachable(v) || v === view) return
+  function trocarTela(paraIa: boolean) {
     focusOnEnter.current = true
-    setView(v)
-    scrollToTool()
+    setIa(paraIa)
+    setDownloaded(false)
+    if (paraIa) track("refinar_com_ia")
+  }
+
+  function limparIa() {
+    setItems([])
+    setChecked({})
+    setApplied(false)
+    setApplyError("")
+    setRemoveOv(false)
+    setDownloaded(false)
+    setPaste("")
+  }
+
+  function escolherUso(u: UseId) {
+    if (u === uso) return
+    setUso(u)
+    limparIa()
+    track("uso_escolhido", { uso: u })
   }
 
   async function handleBuffer(buf: ArrayBuffer, name: string, example: boolean) {
     setFileError("")
     try {
       const p = await openProject(buf)
-      const d = detect(p)
-      const low = d.printer.toLowerCase()
-      const match = OPT.printer.filter((o) => low.startsWith(o.toLowerCase())).sort((a, b) => b.length - a.length)[0]
-      setForm((f) => ({
-        ...f,
-        // Vale o que está no arquivo, mesmo fora das listas: o resumo nunca pode citar outra impressora ou filamento.
-        printer: match ?? (d.printer || f.printer),
-        nozzle: d.nozzle || f.nozzle,
-        filType: d.types.length ? [...new Set(d.types)].join(" + ") : f.filType,
-      }))
       setProject(p)
       setFileName(name)
       setIsExample(example)
-      setItems([])
-      setChecked({})
-      setApplied(false)
-      setApplyError("")
-      setDownloaded(false)
-      setPaste("")
-      setView(1)
+      limparIa()
+      setIa(false)
+      // O exemplo é um suporte de parede; o uso dele não pode sobrar para o arquivo da pessoa.
+      setUso((u) => (example ? "forca" : isExample ? "decorar" : u))
+      setPecas(null)
+      setMedindo(true)
+      void medir(buf, worker).then((r) => {
+        setPecas(r)
+        setMedindo(false)
+      })
       track("arquivo_lido", { exemplo: example })
-      toast.success("Arquivo lido: " + name)
       requestAnimationFrame(scrollToTool)
     } catch (e) {
       setProject(null)
-      setApplied(false)
-      setView(1)
       setFileError((e as Error).message)
-      toast.error("Arquivo não aceito.")
       requestAnimationFrame(scrollToTool)
     }
   }
@@ -443,8 +348,7 @@ export default function App() {
     if (!file) return
     if (!/\.3mf$/i.test(file.name)) {
       setFileError("Este não é um arquivo .3mf. Salve a peça como projeto no Bambu Studio e envie o .3mf.")
-      setView(1)
-      toast.error("Arquivo não aceito.")
+      setProject(null)
       requestAnimationFrame(scrollToTool)
       return
     }
@@ -453,8 +357,7 @@ export default function App() {
       buf = await file.arrayBuffer()
     } catch {
       setFileError("Não consegui ler o arquivo no navegador. Tente escolher de novo.")
-      setView(1)
-      toast.error("Arquivo não aceito.")
+      setProject(null)
       return
     }
     await handleBuffer(buf, file.name, false)
@@ -471,28 +374,26 @@ export default function App() {
       setCopied(true)
       clearTimeout(copiedTimer.current)
       copiedTimer.current = setTimeout(() => setCopied(false), 2200)
-      toast.success("Resumo copiado. Cole no Claude.")
     } catch {
+      if (detalhesResumo.current) detalhesResumo.current.open = true
       const ta = document.getElementById("summary") as HTMLTextAreaElement | null
       ta?.focus()
       ta?.select()
-      toast.info("Selecionei o texto. Use Ctrl+C para copiar.")
+      toast.info("Selecionei o texto. Copie por aqui.")
     }
   }
 
   function applyResponse() {
     setApplyError("")
-    if (!project) return
+    if (!base) return
     try {
-      const result = evaluateChanges(project, extractJson(paste))
+      const result = evaluateChanges(base, extractJson(paste))
       setItems(result)
       setChecked(Object.fromEntries(result.map((it, i) => [i, it.status === "change"])))
       setApplied(true)
       setDownloaded(false)
       const n = result.filter((it) => it.status === "change").length
       track("resposta_conferida", { alteracoes: n })
-      if (n) toast.success(n + (n === 1 ? " alteração pronta para conferir." : " alterações prontas para conferir."))
-      else toast.info("Nenhuma alteração aplicável nesta resposta.")
     } catch (e) {
       setApplyError((e as Error).message)
       setApplied(false)
@@ -500,15 +401,17 @@ export default function App() {
   }
 
   async function download() {
-    if (!project || !selected.length) return
+    // Na tela da IA, o que ela mudou entra por cima do automático.
+    const refinado = ia && selected.length > 0
+    const total = auto.items.length + (refinado ? selected.length : 0)
+    if (!project || !base || !total) return
     setBusy(true)
     try {
-      const blob = await buildModified(project, selected, { removeOverrides: removeOv && conflictItems.length > 0 })
+      const blob = refinado ? await buildModified(base, selected, { removeOverrides: removeOv && conflictItems.length > 0 }) : await buildModified(project, auto.items)
       const name = fileName.replace(/\.3mf$/i, "") + "-ajustado.3mf"
       saveBlob(blob, name)
       setDownloaded(true)
-      track("3mf_baixado", { alteracoes: selected.length })
-      toast.success(`${name} gerado com ${selected.length} ${selected.length === 1 ? "alteração" : "alterações"}. Abra no Bambu Studio e fatie de novo.`)
+      track("3mf_baixado", { alteracoes: total, modo: refinado ? "ia" : "automatico" })
     } catch (e) {
       toast.error("Não consegui gerar o arquivo: " + (e as Error).message)
     } finally {
@@ -516,31 +419,15 @@ export default function App() {
     }
   }
 
-  // Volta à etapa 1 para ajustar outro arquivo; mantém o setup e volta os campos da peça ao padrão
-  function restart() {
-    setProject(null)
-    setFileName("")
-    setIsExample(false)
-    setFileError("")
-    setItems([])
-    setChecked({})
-    setApplied(false)
-    setApplyError("")
-    setRemoveOv(false)
-    setDownloaded(false)
-    setPaste("")
-    setForm((f) => ({ ...f, ...PIECE_FIELDS }))
-    track("recomecar")
-    focusOnEnter.current = true
-    setView(1)
-    requestAnimationFrame(scrollToTool)
-  }
-
   const statusText = !project
-    ? "Etapa 1 de 3: escolha o arquivo .3mf"
-    : downloaded
-      ? "Pronto: abra no Bambu Studio e fatie de novo"
-      : `Etapa ${view} de 3: ${STEPS[view - 1].hint.toLowerCase()}`
+    ? "Escolha o arquivo .3mf"
+    : medindo
+      ? "Olhando a peça"
+      : downloaded
+        ? "Baixado: abra no Bambu Studio e clique em fatiar"
+        : ia
+          ? "Refinar com a sua IA"
+          : `Pronto: ${auto.items.length} ${auto.items.length === 1 ? "ajuste" : "ajustes"}`
 
   const panel = {
     initial: reduce ? { opacity: 0 } : { opacity: 0, y: 18, filter: "blur(6px)" },
@@ -640,7 +527,7 @@ export default function App() {
                   transition={{ duration: 0.7, delay: 0.45, ease: EASE }}
                   className="max-w-[44ch] text-lg leading-relaxed text-muted-foreground"
                 >
-                  Envie seu projeto do Bambu Studio, diga o que você precisa e receba o arquivo ajustado.
+                  Envie seu projeto do Bambu Studio. O Fatiô olha a peça e devolve o arquivo ajustado.
                 </m.p>
                 <m.div
                   initial={{ opacity: 0, y: 12 }}
@@ -666,7 +553,7 @@ export default function App() {
                 >
                   {([
                     [FileArrowUp, "Envie o .3mf"],
-                    [ClipboardText, "Peça ao Claude"],
+                    [MagicWand, "O Fatiô ajusta"],
                     [DownloadSimple, "Baixe ajustado"],
                   ] as const).map(([Icone, texto], i) => (
                     <li key={texto} className="flex flex-col gap-2 rounded-xl border border-hairline bg-card/50 p-3 text-[13.5px] leading-snug text-muted-foreground sm:flex-row sm:items-center">
@@ -696,353 +583,302 @@ export default function App() {
           </m.div>
           ) : (
           <m.div key="ferramenta" initial={{ opacity: 0, y: reduce ? 0 : 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: EASE }}>
-          {/* Ferramenta: uma etapa em foco por vez */}
-          <main
-            ref={toolRef}
-            aria-label="Ferramenta"
-            className="mx-auto flex h-dvh max-w-6xl flex-col gap-3 px-3 pt-[84px] pb-3 sm:px-6 lg:flex-row lg:gap-6 lg:pt-[96px] lg:pb-6"
-          >
-            {/* Coluna das etapas; no computador, o cupom fica no pé dela */}
-            <div className="flex shrink-0 flex-col justify-between gap-4 lg:w-48">
-              <Stepper view={view} onSelect={goTo} reachable={reachable} done={done} />
-              <ParceiroLateral className="max-lg:hidden" />
-            </div>
+          {/* Ferramenta: envia o arquivo e já recebe pronto; refinar com IA é opcional */}
+          <main ref={toolRef} aria-label="Ferramenta" className="mx-auto flex h-dvh max-w-6xl flex-col px-3 pt-[84px] pb-3 sm:px-6 lg:pt-[92px] lg:pb-5">
             <p role="status" aria-live="polite" className="sr-only">
               {statusText}
             </p>
-
-            {/* Painel da etapa: corpo rola por dentro só se precisar; ações fixas embaixo */}
-            <div
-              onPointerMove={trackSpot}
-              className="spotlight relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[1.4rem] border border-hairline-strong bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-            >
-              <AnimatePresence
-                mode="wait"
-                initial={false}
-                onExitComplete={() => {
-                  if (focusOnEnter.current) {
-                    focusOnEnter.current = false
-                    requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }))
-                  }
-                }}
+            {!project ? (
+              <div className="grid min-h-0 flex-1 content-center justify-items-center gap-4 overflow-y-auto">
+                <button
+                  type="button"
+                  onClick={() => fileInput.current?.click()}
+                  className="group grid w-full max-w-xl place-items-center gap-3 rounded-2xl border border-dashed border-input bg-card/60 px-6 py-12 text-center outline-none transition-[border-color,background-color] duration-300 hover:border-primary/70 hover:bg-primary/[0.04] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:px-16 sm:py-16"
+                >
+                  <span className="grid size-12 place-items-center rounded-xl border border-hairline-strong bg-card text-primary-ink transition-transform duration-500 group-hover:-translate-y-0.5">
+                    <UploadSimple weight="bold" className="size-6" />
+                  </span>
+                  <span className="grid gap-1">
+                    <span className="text-xl font-semibold tracking-tight">Escolher arquivo .3mf</span>
+                    <span className="text-muted-foreground">O Fatiô olha a peça e já devolve ajustada</span>
+                  </span>
+                </button>
+                {fileError && (
+                  <Alert variant="destructive" className="max-w-xl">
+                    <WarningOctagon weight="duotone" />
+                    <AlertTitle>Não consegui usar este arquivo</AlertTitle>
+                    <AlertDescription>{fileError}</AlertDescription>
+                  </Alert>
+                )}
+                {NAVEGADOR_INTERNO && (
+                  <p className="max-w-xl text-center text-sm text-warn">Este navegador pode não baixar o arquivo. Toque nos três pontinhos e em abrir no navegador.</p>
+                )}
+                <button type="button" onClick={loadExample} className="rounded px-2 py-2 text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                  Ver um exemplo
+                </button>
+                <ParceiroLateral className="w-48 max-lg:hidden" />
+              </div>
+            ) : (
+              <div
+                onPointerMove={trackSpot}
+                className="spotlight relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[1.4rem] border border-hairline-strong bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] max-lg:overflow-y-auto lg:flex-row"
               >
-                {view === 1 && (
-                  <m.section key="v1" aria-labelledby="s1" {...panel} className="flex min-h-0 flex-1 flex-col">
-                    <h2 id="s1" ref={headingRef} tabIndex={-1} className="sr-only">
-                      {project ? "Arquivo lido" : "Escolha o arquivo"}
-                    </h2>
-                    <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto p-4 sm:p-6 lg:p-7">
-                      {!project ? (
-                        <div className="grid h-full place-content-center gap-4 py-6">
-                          <button
-                            type="button"
-                            onClick={() => fileInput.current?.click()}
-                            className={cn(
-                              "group grid w-full max-w-xl place-items-center gap-3 rounded-2xl border border-dashed border-input bg-background/50 px-8 py-12 text-center outline-none transition-[border-color,background-color] duration-300 hover:border-primary/70 hover:bg-primary/[0.04] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:px-16 sm:py-16",
-                              dragOver && "border-primary bg-primary/[0.06]"
-                            )}
+                {/* A peça e para que ela serve */}
+                <section aria-label="Sua peça" className={cn("grid shrink-0 content-start gap-4 p-4 sm:p-6 lg:w-[380px] lg:overflow-y-auto lg:border-r lg:border-hairline", ia && "max-lg:hidden")}>
+                  <div className="flex items-center gap-3.5 lg:grid lg:gap-4">
+                    <span className="relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-[radial-gradient(circle_at_50%_55%,#4b4f58,#1b1c20_78%)] lg:h-[clamp(150px,30dvh,300px)] lg:w-full">
+                      {miniatura ? <img src={miniatura} alt="" className="absolute inset-0 size-full object-contain" /> : <Cube weight="duotone" className="size-10 text-primary-ink lg:size-16" />}
+                    </span>
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className="grid min-w-0 flex-1">
+                        <span className="truncate font-medium" title={fileName}>{fileName}</span>
+                        <span className="text-sm text-muted-foreground">
+                          {[lido?.printer.replace("Bambu Lab ", ""), lido?.nozzle && "bico " + lido.nozzle.replace(".", ","), [...new Set(lido?.types)].join(" e ")].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>
+                        Trocar
+                      </Button>
+                    </span>
+                  </div>
+                  {!ia && (
+                    <fieldset>
+                      <legend className="mb-2.5 font-medium">Para que serve a peça?</legend>
+                      <div className="grid grid-cols-2 gap-2">
+                        {USES.map((u) => (
+                          <label
+                            key={u.id}
+                            className="flex min-h-11 cursor-pointer items-center rounded-xl border border-input px-3 py-2 text-[15px] leading-tight text-foreground/85 transition-colors hover:border-primary/60 has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
                           >
-                            <span className="grid size-12 place-items-center rounded-xl border border-hairline-strong bg-card text-primary-ink transition-transform duration-500 group-hover:-translate-y-0.5">
-                              <UploadSimple weight="bold" className="size-6" />
-                            </span>
-                            <span className="grid gap-1">
-                              <span className="font-medium">Escolher arquivo .3mf</span>
-                              <span className="text-sm text-muted-foreground">ou arraste para qualquer lugar da página</span>
-                            </span>
-                          </button>
-                          {fileError && (
-                            <Alert variant="destructive" className="max-w-xl">
-                              <WarningOctagon weight="duotone" />
-                              <AlertTitle>Não consegui usar este arquivo</AlertTitle>
-                              <AlertDescription>{fileError}</AlertDescription>
-                            </Alert>
-                          )}
-                          <p className="text-center text-sm text-muted-foreground">
-                            Sem um arquivo agora?{" "}
-                            <button type="button" onClick={loadExample} className="rounded font-medium text-primary-ink underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
-                              Ver um exemplo
-                            </button>
-                          </p>
-                        </div>
-                      ) : (
-                        <>
-                          {/* Arquivo em uma linha */}
-                          <div className="flex items-center gap-3 rounded-xl border border-hairline-strong bg-background/50 p-3">
-                            <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-hairline-strong bg-card text-primary-ink">
-                              <FileArrowUp weight="duotone" className="size-5" />
-                            </span>
-                            <span className="grid min-w-0 flex-1">
-                              <span className="truncate font-medium">{fileName + (isExample ? " (exemplo)" : "")}</span>
-                              <span className="truncate text-[13px] text-muted-foreground">{detalhes}</span>
-                            </span>
-                            <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>
-                              Trocar
-                            </Button>
-                          </div>
-                          {fileError && (
-                            <Alert variant="destructive">
-                              <WarningOctagon weight="duotone" />
-                              <AlertTitle>Não consegui usar este arquivo</AlertTitle>
-                              <AlertDescription>{fileError}</AlertDescription>
-                            </Alert>
-                          )}
-                          {project.sliced && (
-                            <p className="-mt-2 flex items-center gap-2 px-1 text-[13px] text-warn">
-                              <Warning weight="duotone" className="size-4 shrink-0" />
-                              O fatiamento antigo sai do arquivo: fatie de novo no Bambu Studio.
+                            <input type="radio" name="uso" value={u.id} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
+                            {u.label}
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  )}
+                  <ParceiroLateral className="w-full max-lg:hidden" />
+                </section>
+
+                <AnimatePresence
+                  mode="wait"
+                  initial={false}
+                  onExitComplete={() => {
+                    if (focusOnEnter.current) {
+                      focusOnEnter.current = false
+                      requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }))
+                    }
+                  }}
+                >
+                  {!ia ? (
+                    <m.section key="pronto" aria-labelledby="s1" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+                      <div className="flex-1 px-4 pb-4 sm:px-6 lg:overflow-y-auto lg:p-8">
+                        {medindo ? (
+                          <h2 id="s1" className="flex items-center gap-3 py-4 text-xl font-semibold tracking-tight">
+                            <CircleNotch weight="bold" className="size-6 animate-spin text-primary-ink" />
+                            Olhando a peça…
+                          </h2>
+                        ) : (
+                          <>
+                            <h2 id="s1" ref={headingRef} tabIndex={-1} className="text-[26px] leading-tight font-semibold tracking-[-0.03em] outline-none lg:text-[34px]">
+                              {downloaded ? "Arquivo baixado." : auto.items.length ? `Pronto. ${auto.items.length === 1 ? "Fizemos 1 ajuste" : `Fizemos ${auto.items.length} ajustes`}.` : "Já está bem ajustado."}
+                            </h2>
+                            <p className="mt-1.5 text-muted-foreground lg:text-[17px]">
+                              {downloaded ? "Agora abra no Bambu Studio e clique em fatiar." : auto.items.length ? "Baixe, abra no Bambu Studio e clique em fatiar." : "Não achamos nada para mudar. Pode usar o seu arquivo como está."}
                             </p>
-                          )}
-
-                          {/* Impressão: já vem preenchida com o que o app leu no arquivo */}
-                          <fieldset className="grid gap-3">
-                            <legend className="mb-3 text-sm font-semibold">Impressão</legend>
-                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                              <SelectField id="fPrinter" label="Impressora" value={form.printer} options={OPT.printer} onChange={(v) => set("printer", v)} className="col-span-2 sm:col-span-1" />
-                              <SelectField id="fNozzle" label="Bico (mm)" value={form.nozzle} options={OPT.nozzle} onChange={(v) => set("nozzle", v)} />
-                              <SelectField id="fAms" label="AMS" value={form.ams} options={OPT.ams} onChange={(v) => set("ams", v)} />
-                              <SelectField id="fType" label="Tipo de filamento" value={form.filType} options={OPT.type} onChange={(v) => set("filType", v)} />
-                              <SelectField id="fBrand" label="Marca" value={form.brand} options={BRANDS} onChange={(v) => set("brand", v)} />
-                            </div>
-                          </fieldset>
-
-                          {/* A peça */}
-                          <fieldset className="grid gap-3 border-t border-hairline pt-5">
-                            <legend className="sr-only">Peça</legend>
-                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                              <SelectField id="fUse" label="Uso da peça" value={form.use} options={OPT.use} onChange={(v) => set("use", v)} className="col-span-2 sm:col-span-1" />
-                              <SelectField id="fPrio" label="Prioridade" value={form.prio} options={OPT.prio} onChange={(v) => set("prio", v)} className="col-span-2 sm:col-span-1" />
-                              <Field className="col-span-2 gap-2 sm:col-span-1">
-                                <Label htmlFor="fNotes" className="text-[13px] font-normal text-muted-foreground">
-                                  Observações (opcional)
-                                </Label>
-                                <Input
-                                  id="fNotes"
-                                  name="notes"
-                                  autoComplete="off"
-                                  className="h-10 bg-background/60 md:text-base lg:text-sm dark:bg-background/60"
-                                  placeholder="Ex.: encaixe justo, vai ficar ao sol…"
-                                  value={form.notes}
-                                  onChange={(e) => set("notes", e.target.value)}
-                                />
-                              </Field>
-                            </div>
-                          </fieldset>
-                        </>
-                      )}
-                    </div>
-                    {project && (
-                      <Acoes>
-                        <span />
-                        <Button size="lg" className="btn-hot h-11 rounded-xl px-5 max-sm:flex-1" onClick={() => goTo(2)}>
-                          Continuar
-                          <ArrowRight weight="bold" />
-                        </Button>
-                      </Acoes>
-                    )}
-                  </m.section>
-                )}
-
-                {view === 2 && project && (
-                  <m.section key="v2" aria-labelledby="s2" {...panel} className="flex min-h-0 flex-1 flex-col">
-                    <h2 id="s2" ref={headingRef} tabIndex={-1} className="sr-only">
-                      Peça as sugestões ao Claude
-                    </h2>
-                    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6 lg:flex-row lg:p-7">
-                      <div className="flex min-h-[260px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-hairline-strong bg-background/70">
-                        <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-2">
-                          <span className="truncate font-mono text-xs text-muted-foreground" translate="no">
-                            resumo · {fileName}
-                          </span>
-                        </div>
-                        <textarea
-                          id="summary"
-                          readOnly
-                          value={summary}
-                          aria-label="Resumo do projeto para o Claude"
-                          spellCheck={false}
-                          className="block min-h-0 w-full flex-1 resize-none bg-transparent p-4 font-mono text-[12.5px] leading-relaxed text-foreground/90 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:ring-inset"
-                        />
-                      </div>
-                      <div className="grid content-start gap-2.5 lg:w-64">
-                        <p className="pb-1 text-sm text-muted-foreground">Copie, cole numa conversa nova do Claude e traga a resposta.</p>
-                        <Button size="lg" className="btn-hot h-12 rounded-xl" onClick={copySummary}>
-                          {copied ? <Check weight="bold" /> : <Copy weight="bold" />}
-                          {copied ? "Copiado" : "Copiar resumo"}
-                        </Button>
-                        <Button size="lg" variant="outline" className="h-12 rounded-xl" asChild>
-                          <a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer" onClick={() => track("clique_externo", { destino: "claude.ai" })}>
-                            Abrir o Claude
-                            <ArrowUpRight />
-                          </a>
-                        </Button>
-                      </div>
-                    </div>
-                    <Acoes>
-                      <Button variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={() => goTo(1)}>
-                        <ArrowLeft />
-                        Arquivo
-                      </Button>
-                      <Button size="lg" variant="secondary" className="h-11 rounded-xl px-5" onClick={() => goTo(3)}>
-                        Já tenho a resposta
-                        <ArrowRight weight="bold" />
-                      </Button>
-                    </Acoes>
-                  </m.section>
-                )}
-
-                {view === 3 && project && (
-                  <m.section key="v3" aria-labelledby="s3" {...panel} className="flex min-h-0 flex-1 flex-col">
-                    <h2 id="s3" ref={headingRef} tabIndex={-1} className="sr-only">
-                      Aplique e baixe
-                    </h2>
-                    <div className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6 lg:overflow-hidden lg:p-7", applied ? "lg:flex-row" : "")}>
-                      <div className={cn("flex flex-col gap-3 lg:min-h-0", applied ? "lg:w-72" : "flex-1")}>
-                        <Label htmlFor="paste" className="text-[13px] font-normal text-muted-foreground">
-                          Resposta do Claude
-                        </Label>
-                        <Textarea
-                          id="paste"
-                          name="paste"
-                          value={paste}
-                          spellCheck={false}
-                          autoComplete="off"
-                          onChange={(e) => setPaste(e.target.value)}
-                          className={cn(
-                            "field-sizing-fixed min-h-28 resize-none bg-background/60 font-mono text-base md:text-base lg:text-[12.5px] dark:bg-background/60",
-                            applied ? "h-28 lg:h-auto lg:flex-1" : "h-48 flex-1"
-                          )}
-                          placeholder={'Cole aqui a resposta inteira, por exemplo:\n{"alteracoes":[{"chave":"layer_height","valor":"0.16","motivo":"mais detalhe nas curvas"}]}'}
-                        />
-                        <Button size="lg" variant={applied ? "outline" : "default"} className={cn("h-11 rounded-xl", !applied && "btn-hot")} onClick={applyResponse} disabled={!paste.trim()}>
-                          {applied ? "Conferir de novo" : "Conferir alterações"}
-                        </Button>
-                        {applyError && (
-                          <Alert variant="destructive">
-                            <WarningOctagon weight="duotone" />
-                            <AlertTitle>Não consegui ler a resposta</AlertTitle>
-                            <AlertDescription>{applyError} Copie a resposta inteira do Claude e tente de novo.</AlertDescription>
-                          </Alert>
-                        )}
-                      </div>
-
-                      {applied && (
-                        <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1">
-                          {downloaded && (
-                            <m.div
-                              initial={{ opacity: 0, y: -8 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ duration: 0.5, ease: EASE }}
-                              className="flex items-start gap-3 rounded-xl border border-add/30 bg-add-bg px-4 py-3 text-sm text-add"
-                            >
-                              <CheckCircle weight="duotone" className="mt-0.5 size-5 shrink-0" />
-                              <p>Arquivo gerado. Abra no Bambu Studio e fatie de novo.</p>
-                            </m.div>
-                          )}
-                          <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
-                            <Badge className="tabular-nums">{counts.change + (counts.change === 1 ? " pronta para aplicar" : " prontas para aplicar")}</Badge>
-                            {counts.same > 0 && <Badge variant="secondary" className="tabular-nums">{counts.same + (counts.same === 1 ? " já estava assim" : " já estavam assim")}</Badge>}
-                            {counts.bad > 0 && <Badge variant="destructive" className="tabular-nums">{counts.bad + (counts.bad === 1 ? " ignorada" : " ignoradas")}</Badge>}
-                            {isExample && <span className="text-[13px] text-muted-foreground">Exemplo: o download libera com um arquivo seu.</span>}
-                          </div>
-
-                          {/* A lista rola por dentro; a página não cresce */}
-                          <div className="grid content-start gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
-                            <ul className="grid gap-2">
-                              {items.map((it, i) => (
-                                <m.li
-                                  key={i}
-                                  initial={{ opacity: 0, y: 10 }}
-                                  animate={{ opacity: 1, y: 0 }}
-                                  transition={{ duration: 0.45, delay: Math.min(i, 12) * 0.045, ease: EASE }}
-                                >
-                                  <label
-                                    htmlFor={"chk" + i}
-                                    className={cn(
-                                      "grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 rounded-xl border px-4 py-3 transition-[border-color,background-color,opacity] duration-200",
-                                      it.status === "change" ? "border-hairline-strong bg-background/50 hover:border-primary/50" : "cursor-default border-hairline bg-transparent",
-                                      it.status === "change" && !checked[i] && "opacity-60"
-                                    )}
-                                  >
-                                    <Checkbox
-                                      id={"chk" + i}
-                                      className="mt-0.5"
-                                      checked={!!checked[i]}
-                                      disabled={it.status !== "change"}
-                                      aria-label={"Aplicar " + (it.spec ? it.spec.label : it.key)}
-                                      onCheckedChange={(v) => setChecked((c) => ({ ...c, [i]: v === true }))}
-                                    />
-                                    <span className="grid min-w-0 gap-1.5">
-                                      <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                                        <span className={cn("font-medium", !it.spec && "font-mono text-sm")} translate={it.spec ? undefined : "no"}>{it.spec ? it.spec.label : it.key}</span>
-                                        {it.spec && (
-                                          <span className="font-mono text-xs text-muted-foreground" translate="no">
-                                            {it.key}
-                                          </span>
-                                        )}
-                                      </span>
-                                      {it.status === "change" && (
-                                        <span className="flex flex-wrap items-center gap-2 font-mono text-[13px] tabular-nums">
-                                          <span className="rounded-md bg-del-bg px-1.5 py-0.5 text-del line-through decoration-del/60">{fmtVal(it.spec, it.before)}</span>
-                                          <ArrowRight aria-label="para" className="size-3.5 text-muted-foreground" />
-                                          <span className="rounded-md bg-add-bg px-1.5 py-0.5 font-semibold text-add">{fmtVal(it.spec, it.after)}</span>
-                                        </span>
-                                      )}
-                                      {it.status === "same" && <span className="font-mono text-[13px] text-muted-foreground tabular-nums">{fmtVal(it.spec, it.before)}</span>}
-                                      {it.msg && <span className="text-[13px] text-destructive">{it.msg}</span>}
-                                      {it.reason && <span className="max-w-[70ch] text-sm text-muted-foreground">{it.reason}</span>}
-                                      {it.conflicts.length > 0 && (
-                                        <span className="text-[13px] text-warn">Ajuste próprio em: {it.conflicts.join(", ")}. Nesses objetos o valor global é ignorado.</span>
-                                      )}
-                                    </span>
-                                    <Badge variant={STATUS_VARIANT[it.status]}>{STATUS_LABEL[it.status]}</Badge>
-                                  </label>
-                                </m.li>
+                            <ul className="mt-3 divide-y divide-hairline">
+                              {auto.items.map((it) => (
+                                <li key={it.key} className="flex items-start gap-4 py-3.5">
+                                  <span className="grid min-w-0 flex-1 gap-0.5">
+                                    <span className="font-medium">{it.title}</span>
+                                    <span className="text-[15px] leading-snug text-muted-foreground">{it.reason}</span>
+                                    {it.conflicts.length > 0 && <span className="text-sm text-warn">Não vale para: {it.conflicts.join(", ")}. Já tem ajuste próprio.</span>}
+                                  </span>
+                                  <span className="shrink-0 pt-0.5 text-right text-sm text-muted-foreground tabular-nums max-sm:hidden">
+                                    {it.key === "enable_support" ? (
+                                      <span className="text-foreground">ligado</span>
+                                    ) : /\d/.test(String(it.after)) ? (
+                                      <>
+                                        {fmtVal(it.spec, it.before).replaceAll(".", ",")} → <span className="text-foreground">{fmtVal(it.spec, it.after).replaceAll(".", ",")}</span>
+                                      </>
+                                    ) : null}
+                                  </span>
+                                </li>
                               ))}
                             </ul>
-
-                            {conflictItems.length > 0 && (
-                              <Field orientation="horizontal" className="rounded-xl border border-warn/30 bg-warn-bg p-3 text-warn">
-                                <Checkbox id="rmOv" checked={removeOv} onCheckedChange={(v) => setRemoveOv(v === true)} />
-                                <FieldContent>
-                                  <FieldLabel htmlFor="rmOv">Remover os ajustes próprios dos objetos</FieldLabel>
-                                  <FieldDescription className="text-inherit opacity-80">
-                                    {[...new Set(conflictItems.flatMap((it) => it.conflicts.map((c) => `${c} (${it.key})`)))].join(", ")}
-                                  </FieldDescription>
-                                </FieldContent>
-                              </Field>
-                            )}
-                          </div>
+                            {auto.warnings.map((w) => (
+                              <p key={w} className="mt-2 flex items-start gap-2.5 rounded-xl bg-warn-bg px-3.5 py-3 text-[15px] leading-snug text-warn">
+                                <Warning weight="duotone" className="mt-0.5 size-5 shrink-0" />
+                                {w}
+                              </p>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                      {!medindo && (
+                        <div className="sticky bottom-0 z-10 grid gap-1 border-t border-hairline bg-card px-4 pt-3 pb-2 sm:px-6 lg:px-8 lg:pt-4">
+                          {isExample || !auto.items.length ? (
+                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={() => fileInput.current?.click()}>
+                              <UploadSimple weight="bold" />
+                              {isExample ? "Agora com o meu arquivo" : "Escolher outro arquivo"}
+                            </Button>
+                          ) : (
+                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={download} disabled={busy}>
+                              {busy ? <CircleNotch weight="bold" className="animate-spin" /> : downloaded ? <CheckCircle weight="bold" /> : <DownloadSimple weight="bold" />}
+                              {busy ? "Gerando…" : downloaded ? "Baixar de novo" : "Baixar arquivo ajustado"}
+                            </Button>
+                          )}
+                          <button type="button" onClick={() => trocarTela(true)} className="mx-auto min-h-11 rounded px-3 text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                            Quero refinar com a minha IA
+                          </button>
                         </div>
                       )}
-                    </div>
-                    <Acoes>
-                      <Button variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={() => goTo(2)}>
-                        <ArrowLeft />
-                        Resumo
-                      </Button>
-                      {applied && (
-                        <span className="flex flex-wrap justify-end gap-2 max-sm:w-full">
-                          <Button size="lg" variant="outline" className="h-11 rounded-xl px-4 max-sm:flex-1" onClick={restart}>
-                            <ArrowCounterClockwise weight="bold" />
-                            Começar do zero
-                          </Button>
-                          <Button
-                            size="lg"
-                            className="btn-hot h-11 rounded-xl px-5 max-sm:flex-1"
-                            onClick={download}
-                            disabled={!selected.length || isExample || busy}
-                            title={isExample ? "O download libera quando você usar um arquivo seu." : undefined}
+                    </m.section>
+                  ) : (
+                    <m.section key="ia" aria-labelledby="s2" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+                      <div className="grid flex-1 content-start gap-5 p-4 sm:p-6 lg:overflow-y-auto lg:p-8">
+                        <h2 id="s2" ref={headingRef} tabIndex={-1} className="text-[26px] leading-tight font-semibold tracking-[-0.03em] outline-none">
+                          {downloaded ? "Arquivo baixado. Abra no Bambu Studio e clique em fatiar." : applied ? "Confira o que a IA sugeriu" : "Refinar com a sua IA"}
+                        </h2>
+                        {!applied ? (
+                          <>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <Field className="gap-2">
+                                <Label htmlFor="fBrand" className="font-normal text-muted-foreground">Marca do filamento</Label>
+                                <NativeSelect id="fBrand" value={marca} onChange={(e) => escolherMarca(e.target.value)} className="h-11 bg-background/60 max-lg:text-base dark:bg-background/60">
+                                  {BRANDS.map((b) => (
+                                    <option key={b}>{b}</option>
+                                  ))}
+                                </NativeSelect>
+                              </Field>
+                              <Field className="gap-2">
+                                <Label htmlFor="fNotes" className="font-normal text-muted-foreground">O que você quer melhorar?</Label>
+                                <Input id="fNotes" autoComplete="off" value={notas} onChange={(e) => setNotas(e.target.value)} placeholder="Ex.: vai ficar no sol" className="h-11 bg-background/60 md:text-base lg:text-sm dark:bg-background/60" />
+                              </Field>
+                            </div>
+                            <div className="grid gap-2.5">
+                              <p className="font-medium">1. Copie o resumo e cole na sua IA</p>
+                              <div className="flex flex-wrap gap-2">
+                                <Button size="lg" className={cn("h-12 rounded-xl max-sm:w-full", !paste.trim() && "btn-hot")} variant={paste.trim() ? "outline" : "default"} onClick={copySummary}>
+                                  {copied ? <Check weight="bold" /> : <Copy weight="bold" />}
+                                  {copied ? "Copiado" : "Copiar resumo"}
+                                </Button>
+                                {IAS.map((a) => (
+                                  <Button key={a.nome} size="lg" variant="outline" className="h-12 rounded-xl px-3.5 max-sm:flex-1" asChild>
+                                    <a href={a.href} target="_blank" rel="noopener noreferrer" onClick={() => track("clique_externo", { destino: a.destino })}>
+                                      {a.nome}
+                                      <ArrowUpRight />
+                                    </a>
+                                  </Button>
+                                ))}
+                              </div>
+                              <details ref={detalhesResumo} className="text-sm text-muted-foreground">
+                                <summary className="w-fit cursor-pointer py-1.5 hover:text-foreground">Ver o que é copiado</summary>
+                                <textarea id="summary" readOnly value={summary} aria-label="Resumo do projeto para a IA" spellCheck={false} className="mt-1 block h-40 w-full resize-none rounded-xl border border-hairline-strong bg-background/70 p-3 font-mono text-[12.5px] leading-relaxed outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40" />
+                              </details>
+                            </div>
+                            <div className="grid gap-2.5">
+                              <Label htmlFor="paste" className="text-base font-medium">2. Cole aqui a resposta dela</Label>
+                              <Textarea id="paste" value={paste} spellCheck={false} autoComplete="off" onChange={(e) => setPaste(e.target.value)} className="field-sizing-fixed h-28 resize-none bg-background/60 text-base md:text-base lg:text-sm dark:bg-background/60" />
+                              {applyError && (
+                                <Alert variant="destructive">
+                                  <WarningOctagon weight="duotone" />
+                                  <AlertTitle>Não consegui ler a resposta</AlertTitle>
+                                  <AlertDescription>{applyError} Copie a resposta inteira da IA e tente de novo.</AlertDescription>
+                                </Alert>
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="grid content-start gap-3">
+                            <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
+                              <Badge className="tabular-nums">{counts.change + (counts.change === 1 ? " mudança nova" : " mudanças novas")}</Badge>
+                              {counts.same > 0 && <Badge variant="secondary" className="tabular-nums">{counts.same + (counts.same === 1 ? " já estava assim" : " já estavam assim")}</Badge>}
+                              {counts.bad > 0 && <Badge variant="destructive" className="tabular-nums">{counts.bad + (counts.bad === 1 ? " ignorada" : " ignoradas")}</Badge>}
+                            </div>
+                    <ul className="grid gap-2">
+                      {items.map((it, i) => (
+                        <m.li
+                          key={i}
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.45, delay: Math.min(i, 12) * 0.045, ease: EASE }}
+                        >
+                          <label
+                            htmlFor={"chk" + i}
+                            className={cn(
+                              "grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 rounded-xl border px-4 py-3 transition-[border-color,background-color,opacity] duration-200",
+                              it.status === "change" ? "border-hairline-strong bg-background/50 hover:border-primary/50" : "cursor-default border-hairline bg-transparent",
+                              it.status === "change" && !checked[i] && "opacity-60"
+                            )}
                           >
-                            {busy ? <CircleNotch weight="bold" className="animate-spin" /> : <DownloadSimple weight="bold" />}
-                            {busy ? "Gerando…" : `Baixar 3MF${selected.length ? ` (${selected.length})` : ""}`}
+                            <Checkbox
+                              id={"chk" + i}
+                              className="mt-0.5"
+                              checked={!!checked[i]}
+                              disabled={it.status !== "change"}
+                              aria-label={"Aplicar " + (it.spec ? it.spec.label : it.key)}
+                              onCheckedChange={(v) => setChecked((c) => ({ ...c, [i]: v === true }))}
+                            />
+                            <span className="grid min-w-0 gap-1.5">
+                              <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                <span className={cn("font-medium", !it.spec && "font-mono text-sm")} translate={it.spec ? undefined : "no"}>{it.spec ? it.spec.label : it.key}</span>
+                              </span>
+                              {it.status === "change" && (
+                                <span className="flex flex-wrap items-center gap-2 font-mono text-[13px] tabular-nums">
+                                  <span className="rounded-md bg-del-bg px-1.5 py-0.5 text-del line-through decoration-del/60">{fmtVal(it.spec, it.before)}</span>
+                                  <ArrowRight aria-label="para" className="size-3.5 text-muted-foreground" />
+                                  <span className="rounded-md bg-add-bg px-1.5 py-0.5 font-semibold text-add">{fmtVal(it.spec, it.after)}</span>
+                                </span>
+                              )}
+                              {it.status === "same" && <span className="font-mono text-[13px] text-muted-foreground tabular-nums">{fmtVal(it.spec, it.before)}</span>}
+                              {it.msg && <span className="text-[13px] text-destructive">{it.msg}</span>}
+                              {it.reason && <span className="max-w-[70ch] text-sm text-muted-foreground">{it.reason}</span>}
+                              {it.conflicts.length > 0 && (
+                                <span className="text-[13px] text-warn">Ajuste próprio em: {it.conflicts.join(", ")}. Nesses objetos o valor global é ignorado.</span>
+                              )}
+                            </span>
+                            <Badge variant={STATUS_VARIANT[it.status]}>{STATUS_LABEL[it.status]}</Badge>
+                          </label>
+                        </m.li>
+                      ))}
+                    </ul>
+
+                    {conflictItems.length > 0 && (
+                      <Field orientation="horizontal" className="rounded-xl border border-warn/30 bg-warn-bg p-3 text-warn">
+                        <Checkbox id="rmOv" checked={removeOv} onCheckedChange={(v) => setRemoveOv(v === true)} />
+                        <FieldContent>
+                          <FieldLabel htmlFor="rmOv">Remover os ajustes próprios dos objetos</FieldLabel>
+                          <FieldDescription className="text-inherit opacity-80">
+                            {[...new Set(conflictItems.flatMap((it) => it.conflicts.map((c) => `${c} (${it.spec?.label ?? it.key})`)))].join(", ")}
+                          </FieldDescription>
+                        </FieldContent>
+                      </Field>
+                    )}
+                          </div>
+                        )}
+                      </div>
+                      <Acoes>
+                        <Button variant="ghost" className="h-11 text-muted-foreground hover:text-foreground" onClick={() => (applied ? (setApplied(false), setDownloaded(false)) : trocarTela(false))}>
+                          <ArrowLeft />
+                          Voltar
+                        </Button>
+                        {!applied ? (
+                          <Button size="lg" className={cn("h-12 rounded-xl px-5 max-sm:flex-1", paste.trim() && "btn-hot")} onClick={applyResponse} disabled={!paste.trim()}>
+                            Conferir resposta
                           </Button>
-                        </span>
-                      )}
-                    </Acoes>
-                  </m.section>
-                )}
-              </AnimatePresence>
-            </div>
+                        ) : (
+                          <Button size="lg" className="btn-hot h-12 rounded-xl px-5 max-sm:flex-1" onClick={isExample ? () => fileInput.current?.click() : download} disabled={!isExample && (busy || (!selected.length && !auto.items.length))}>
+                            {busy ? <CircleNotch weight="bold" className="animate-spin" /> : isExample ? <UploadSimple weight="bold" /> : <DownloadSimple weight="bold" />}
+                            {busy ? "Gerando…" : isExample ? "Agora com o meu arquivo" : "Baixar arquivo ajustado"}
+                          </Button>
+                        )}
+                      </Acoes>
+                    </m.section>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
           </main>
           </m.div>
           )}

@@ -225,7 +225,7 @@ function coerceOne(spec, v, cur, limits) {
   if (t === 'pct') return n + '%';
   return String(+n.toFixed(4));
 }
-/* O Claude às vezes manda a lista como texto ("[15]", "['0.2', '0.2']"): vira lista de verdade */
+/* A IA às vezes manda a lista como texto ("[15]", "['0.2', '0.2']"): vira lista de verdade */
 function unwrap(raw) {
   if (typeof raw === 'string' && /^\s*\[[\s\S]*\]\s*$/.test(raw)) {
     try { const a = JSON.parse(raw.replace(/'/g, '"')); if (Array.isArray(a)) raw = a; } catch (_) { /* segue como texto */ }
@@ -269,17 +269,17 @@ const xmlText = s => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/
 const META_RE = '<metadata\\s+(?:type="[^"]*"\\s+)?key="([^"]*)"\\s+value="([^"]*)"\\s*\\/>';
 function parseObjects(xml) {
   const out = [];
-  const re = /<object\b[^>]*>([\s\S]*?)<\/object>/g;
+  const re = /<object\b([^>]*)>([\s\S]*?)<\/object>/g;
   let m;
   while ((m = re.exec(xml))) {
     const mre = new RegExp(META_RE, 'g');
     let name = '', k;
     const overrides = new Set();
-    while ((k = mre.exec(m[1]))) {
+    while ((k = mre.exec(m[2]))) {
       if (k[1] === 'name' && !name) name = xmlText(k[2]);
       if (S[k[1]]) overrides.add(k[1]);
     }
-    out.push({ name: name || 'Objeto ' + (out.length + 1), overrides: [...overrides] });
+    out.push({ id: (m[1].match(/\bid="([^"]*)"/) || [])[1] || '', name: name || 'Objeto ' + (out.length + 1), overrides: [...overrides] });
   }
   return out;
 }
@@ -305,8 +305,14 @@ async function openProject(buf) {
     const a = head.match(/name="Application">([^<]+)</);
     if (a) app = xmlText(a[1]);
   }
+  // Pausa, troca de cor por altura ou camada variável: tudo isso está preso à altura de camada atual.
+  const perLayer = findEntry(zip, 'Metadata/custom_gcode_per_layer.xml');
+  const fixedLayers = zip.entries.some(e => /^Metadata\/(layer_heights_profile|layer_config_ranges)/.test(e.name))
+    || !!perLayer && /<layer\b/.test(dec.decode(await readEntry(zip, perLayer)));
+  const thumbE = findEntry(zip, 'Metadata/plate_1.png');
+  const thumb = thumbE ? new Blob([await readEntry(zip, thumbE)], { type: 'image/png' }) : null;
   return {
-    zip, cfg, modelXml, app,
+    zip, cfg, modelXml, app, fixedLayers, thumb,
     objects: parseObjects(modelXml),
     plates: (modelXml.match(/<plate>/g) || []).length,
     sliced: zip.entries.some(e => /^Metadata\/plate_\d+\.gcode$/.test(e.name))
@@ -324,21 +330,16 @@ function detect(p) {
   };
 }
 
-/* ---------- Resumo para o Claude ---------- */
-function filamentLabel(f) {
-  if (!f.brand) return f.filType;
-  if (f.brand === 'Outros') return f.filType + ' (marca não listada: use um perfil genérico e conservador)';
-  return f.filType + ' ' + f.brand;
-}
+/* ---------- Resumo para a IA ---------- */
 function buildSummary(p, f, fileName) {
   const d = detect(p), L = [];
   L.push('Preciso ajustar as configurações de um projeto do Bambu Studio antes de fatiar.');
   L.push('');
-  L.push('Impressora: ' + f.printer + ' | bico ' + f.nozzle + ' mm | ' + f.ams);
-  L.push('Filamento: ' + filamentLabel(f));
+  // Impressora e filamento vêm só do arquivo: a IA nunca pode receber outra máquina.
+  L.push('Impressora: ' + (d.printer || 'não informada') + ' | bico ' + (d.nozzle || '?') + ' mm');
+  L.push('Marca do filamento: ' + (f.brand === 'Outros' ? 'não listada (use um perfil genérico e conservador)' : f.brand));
   L.push('Uso da peça: ' + f.use);
-  L.push('Prioridade: ' + f.prio);
-  if (f.notes) L.push('Observações: ' + f.notes);
+  if (f.notes) L.push('O que a pessoa quer melhorar: ' + f.notes);
   if (p.cfg.curr_bed_type) L.push('Mesa em uso: ' + p.cfg.curr_bed_type + ' (só a temperatura desta mesa vale)');
   L.push('');
   L.push('Projeto: ' + (fileName || 'sem nome') + (p.app ? ' | ' + p.app : '') + ' | ' + (p.plates || 1) + ' placa(s) | ' + p.objects.length + ' objeto(s)');
@@ -367,16 +368,16 @@ function buildSummary(p, f, fileName) {
   return L.join('\n');
 }
 
-/* ---------- Resposta do Claude ---------- */
+/* ---------- Resposta da IA ---------- */
 function extractJson(text) {
   const t = String(text || '').trim();
-  if (!t) throw new Error('Cole a resposta do Claude primeiro.');
+  if (!t) throw new Error('Cole a resposta da IA primeiro.');
   const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const s = fence ? fence[1].trim() : t;
   try { return JSON.parse(s); } catch (_) { /* tenta recortar */ }
   const a = s.indexOf('{'), b = s.lastIndexOf('}');
   if (a < 0 || b < a) throw new Error('Não encontrei um bloco JSON no texto colado.');
-  try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { throw new Error('O JSON colado tem erro de formato (' + e.message + '). Peça ao Claude para responder de novo só com o bloco JSON.'); }
+  try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { throw new Error('O JSON colado tem erro de formato (' + e.message + '). Peça à IA para responder de novo só com o bloco JSON.'); }
 }
 function evaluateChanges(p, data) {
   const list = Array.isArray(data) ? data : (data && (data.alteracoes || data.changes));
@@ -389,6 +390,7 @@ function evaluateChanges(p, data) {
     if (!key) { r.msg = 'Item sem nome de chave.'; return r; }
     if (!spec) { r.msg = 'Chave fora da lista que o app altera com segurança.'; return r; }
     if (!(key in p.cfg)) { r.msg = 'Esta chave não existe neste projeto.'; return r; }
+    if (p.fixedLayers && (key === 'layer_height' || key === 'initial_layer_print_height')) { r.msg = 'O projeto tem altura própria, pausa ou troca de cor presa à camada atual: mudar aqui tiraria do lugar.'; return r; }
     const raw = it.valor ?? it.value;
     if (raw === undefined || raw === null) { r.msg = 'Item sem valor.'; return r; }
     try { r.after = coerce(spec, raw, p.cfg); } catch (e) { r.msg = e.message; return r; }
@@ -429,11 +431,16 @@ function markDifferent(cfg, keys) {
   });
   cfg.different_settings_to_system = list;
 }
-async function buildModified(p, accepted, opts) {
-  const o = opts || {};
+/** O projeto com os ajustes já valendo, para ajustar mais por cima. */
+function applyChanges(p, accepted) {
   const cfg = JSON.parse(JSON.stringify(p.cfg));
   accepted.forEach(c => { cfg[c.key] = c.after; });
   markDifferent(cfg, accepted.map(c => c.key));
+  return { ...p, cfg };
+}
+async function buildModified(p, accepted, opts) {
+  const o = opts || {};
+  const { cfg } = applyChanges(p, accepted);
   const rep = new Map();
   rep.set(CFG_PATH, JSON.stringify(cfg, null, 4));
   let modelXml = p.modelXml;
@@ -451,15 +458,6 @@ async function buildModified(p, accepted, opts) {
   }
   return new Blob(writeZip(items), { type: 'model/3mf' });
 }
-function changesText(p, f, fileName, accepted) {
-  const L = ['Ajustes aplicados em ' + fileName, 'Impressora: ' + f.printer + ' | bico ' + f.nozzle + ' mm | ' + f.ams, 'Filamento: ' + filamentLabel(f), ''];
-  accepted.forEach(c => {
-    L.push('- ' + c.spec.label + ' (' + c.key + '): ' + fmtVal(c.spec, c.before) + ' -> ' + fmtVal(c.spec, c.after));
-    if (c.reason) L.push('  Motivo: ' + c.reason);
-  });
-  return L.join('\n') + '\n';
-}
-
 /* ---------- Projeto de exemplo (demonstração, sem geometria) ---------- */
 async function makeExample() {
   const cfg = {
@@ -478,7 +476,15 @@ async function makeExample() {
     // Como num projeto real: processo, 4 filamentos e impressora.
     different_settings_to_system: ['enable_support', '', '', '', '', '']
   };
-  const model = '<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter"><metadata name="Application">BambuStudio-02.00.00</metadata></model>';
+  // Peça simples de caixas: base, encosto e uma aba sem apoio, para o exemplo ter o que ajustar.
+  const boxes = [[0, 0, 0, 70, 60, 5], [0, 40, 5, 70, 46, 80], [0, 15, 74, 70, 40, 80]];
+  const vs = [], ts = [];
+  boxes.forEach(([a, b, c, d, e, f], n) => {
+    for (const z of [c, f]) for (const [x, y] of [[a, b], [d, b], [d, e], [a, e]]) vs.push('<vertex x="' + x + '" y="' + y + '" z="' + z + '"/>');
+    for (const t of [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]])
+      ts.push('<triangle v1="' + (t[0] + n * 8) + '" v2="' + (t[1] + n * 8) + '" v3="' + (t[2] + n * 8) + '"/>');
+  });
+  const model = '<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter"><metadata name="Application">BambuStudio-02.00.00</metadata><resources><object id="2" type="model"><mesh><vertices>' + vs.join('') + '</vertices><triangles>' + ts.join('') + '</triangles></mesh></object></resources><build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 90 90 0" printable="1"/></build></model>';
   const ms = '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <object id="2">\n    <metadata key="name" value="Suporte de celular"/>\n    <metadata key="wall_loops" value="3"/>\n  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n</config>\n';
   const files = [['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'], ['3D/3dmodel.model', model], [CFG_PATH, JSON.stringify(cfg, null, 4)], [MS_PATH, ms]];
   const items = [];
@@ -486,4 +492,4 @@ async function makeExample() {
   return await new Blob(writeZip(items)).arrayBuffer();
 }
 
-export { openProject, detect, buildSummary, extractJson, evaluateChanges, buildModified, changesText, makeExample, fmtVal, GROUPS };
+export { openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };

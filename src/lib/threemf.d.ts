@@ -9,23 +9,25 @@ export type Change = {
   msg: string
   conflicts: string[]
 }
-export type FormData3mf = { printer: string; nozzle: string; ams: string; filType: string; brand: string; use: string; prio: string; notes: string }
+export type Pedido = { brand: string; use: string; notes: string }
 export type Project = {
   zip: unknown
   cfg: Record<string, unknown>
   modelXml: string
   app: string
-  objects: { name: string; overrides: string[] }[]
+  objects: { id: string; name: string; overrides: string[] }[]
   plates: number
   sliced: boolean
+  fixedLayers: boolean
+  thumb: Blob | null
 }
 export function openProject(buf: ArrayBuffer | Uint8Array): Promise<Project>
 export function detect(p: Project): { printer: string; nozzle: string; types: string[]; names: string[]; colours: string[] }
-export function buildSummary(p: Project, f: FormData3mf, fileName: string): string
+export function buildSummary(p: Project, f: Pedido, fileName: string): string
 export function extractJson(text: string): unknown
 export function evaluateChanges(p: Project, data: unknown): Change[]
+export function applyChanges(p: Project, accepted: Change[]): Project
 export function buildModified(p: Project, accepted: Change[], opts?: { removeOverrides?: boolean }): Promise<Blob>
-export function changesText(p: Project, f: FormData3mf, fileName: string, accepted: Change[]): string
 export function makeExample(): Promise<ArrayBuffer>
 export function fmtVal(spec: Spec | undefined, v: unknown): string
 export const GROUPS: string[]

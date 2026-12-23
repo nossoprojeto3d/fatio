@@ -4,7 +4,7 @@ A versão anterior ao redesenho (Ajuste 3MF, página única) é o commit `4d1bf3
 
 O nome do app é **Fatiô** (com acento, como o Respondê). O repositório e a pasta local são `fatio` (antes `ajustes` e `ajuste-3mf`); a chave `ajuste3mf.prefs` do navegador não muda, para não perder as preferências de quem já usa.
 
-App web que deixa a IA configurar projetos do Bambu Studio: lê o `.3mf`, monta um resumo para o Claude, aplica o JSON de resposta e devolve um `-ajustado.3mf`. Tudo no navegador, sem servidor e sem chave de API.
+App web que ajusta projetos do Bambu Studio sozinho: lê o `.3mf`, mede a peça, escolhe os ajustes pelo formato e pelo uso e devolve um `-ajustado.3mf`. Quem quiser refina com a própria IA (resumo para copiar, resposta em JSON para colar). Tudo no navegador, sem servidor e sem chave de API.
 Publicado em https://nossoprojeto3d.com.br/fatio/ (repositório `fatio`; os antigos `/ajustes/` e `/ajuste-3mf/` redirecionam pelo site principal, com `public/ajustes`, `public/ajuste-3mf` e o `404.astro` de lá). O README.md explica o fluxo completo.
 
 ## Stack
@@ -28,12 +28,14 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
 
 ## Arquivos
 
-- `src/App.tsx`: duas telas. A home (nome "Fatiô" grande em laranja com a frase "Deixe a IA ajustar seu fatiamento." embaixo, cena 3D, "Começar", "Ver um exemplo" e os 3 passos; ocupa exatamente a altura da tela, sem rolar, do iPhone SE ao desktop) e a ferramenta em `#ferramenta`, que ocupa exatamente a altura da tela (nada de rolar a página): etapas numa coluna à esquerda (linha no topo no celular) e um painel com as ações presas embaixo; se o conteúdo crescer, rola por dentro do painel. Na etapa 1, impressora e filamento lidos do arquivo aparecem numa frase com "Editar"; à vista ficam só uso, prioridade e observações. Evite texto de ajuda na tela. O voltar do navegador e o botão ‹ do cabeçalho levam à home; ler um arquivo (arrastar, exemplo) abre a ferramenta. O mesmo layout serve celular e desktop.
+- `src/App.tsx`: duas telas. A home (nome "Fatiô" grande em laranja, a frase "Seu arquivo pronto para imprimir.", cena 3D, "Começar", "Ver um exemplo" e os 3 passos; ocupa exatamente a altura da tela, sem rolar) e a ferramenta em `#ferramenta`, também na altura da tela. Na ferramenta, a pessoa escolhe o arquivo e já vê "Pronto. Fizemos N ajustes": à esquerda a miniatura que vem no 3MF e "Para que serve a peça?"; à direita os ajustes em português simples e o botão de baixar, preso embaixo. "Quero refinar com a minha IA" troca só o lado direito. No celular é tudo numa coluna que rola por dentro. O voltar do navegador e o ‹ levam à home; ler um arquivo (arrastar, exemplo) abre a ferramenta.
+- `src/lib/analise.js` (roda em `analise.worker.js`, fora da tela principal): mede cada peça na posição em que está na mesa (altura, apoio, partes no ar, topo plano, curvas). Lê o XML direto dos bytes para caber na memória do celular.
+- `src/lib/automatico.js`: as regras que viram ajuste, com título e motivo. Testes em `tests/automatico.test.mjs`.
 - `src/components/print-scene.tsx`: vaso sendo impresso camada por camada (Three.js). Pausa fora da tela e fica parado com movimento reduzido.
 - `src/components/faq.tsx`: dúvidas numa gaveta lateral (botão "Dúvidas" do cabeçalho), cada uma recolhida, e o rodapé. O rodapé existe só na home e não repete o topo (logo, nome e Instagram ficam só no cabeçalho): "Seu arquivo não sai do navegador" e links para Calculadora 3D e Dicas (`clique_externo`). No celular mostra só a frase e some em telas baixas (iPhone SE). A ferramenta não tem rodapé.
 - `src/lib/threemf.js`: leitura, validação e gravação do 3MF, **sem dependências** (ZIP próprio). Toda mudança aqui precisa de teste em `tests/threemf.test.mjs`.
 - `src/lib/analytics.ts` + `src/components/consent-banner.tsx`: medição com consentimento.
-- `src/components/parceiro.tsx`: cupom da Voolt3D (link de afiliado e cupom iguais aos da calculadora). Fica só no pé da coluna das etapas (só no computador); a faixa depois de baixar o arquivo saiu em 23/nov/2026 a pedido do Junior (poluía a tela). O clique vai ao GA como `clique_afiliado` com `parceiro: voolt3d`, igual à calculadora (o usuário só quer contar os cliques no banner, sem separar por app; o `local` vai junto mas não precisa de dimensão no GA).
+- `src/components/parceiro.tsx`: cupom da Voolt3D (link de afiliado e cupom iguais aos da calculadora). Só no computador: embaixo de "Para que serve a peça?" e na tela de escolher o arquivo; a faixa depois de baixar o arquivo saiu em 23/nov/2026 a pedido do Junior (poluía a tela). O clique vai ao GA como `clique_afiliado` com `parceiro: voolt3d`, igual à calculadora (o usuário só quer contar os cliques no banner, sem separar por app; o `local` vai junto mas não precisa de dimensão no GA).
 - `src/components/ui/`: componentes do shadcn. Só `native-select.tsx`, `sonner.tsx` e `sheet.tsx` (import do `cn` corrigido para `@/lib/utils`; o CLI tentou instalar o pacote `cn` do npm) foram modificados (ícones do Phosphor); não edite os outros, prefira compor por fora.
 - `src/index.css`: tokens de cor, fontes, grão do fundo, borda que acende sob o cursor e brilho do título.
 
@@ -53,7 +55,18 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
 - O fatiamento antigo (G-code, md5, relação e dados em `slice_info.config`) sai do arquivo ajustado, para ninguém imprimir a versão velha. O `custom_gcode_per_layer.xml` fica: são as pausas e trocas de cor da pessoa.
 - Impressora, bico e filamento do resumo são os do arquivo, mesmo fora das listas da tela. Nunca volte a usar o valor anterior do formulário no lugar: a IA recebia a impressora errada.
 - O input de arquivo não tem `accept` de propósito (o iPhone poderia bloquear o .3mf), e os campos têm 16px até 1024px (senão o iPhone dá zoom).
-- Objetivo do app (Junior, 23/12/2026): quem não sabe fatiar entra com o arquivo e sai com ele pronto, sem sair do Fatiô e **sem nenhum custo para nós** (nada de IA paga por nós nem servidor). Próximo passo: modo automático no navegador, com a IA da própria pessoa como opção discreta.
+- Objetivo do app (Junior, 23/12/2026): quem não sabe fatiar entra com o arquivo e sai com ele pronto, sem sair do Fatiô e **sem nenhum custo para nós** (nada de IA paga por nós nem servidor).
+- **Modo automático** (direção A "Já sai pronto", escolhida pelo Junior em 23/12/2026). Descartadas: B, três perguntas em telas separadas (cansa quem volta sempre); C, peça em 3D com pontos (pesa no celular simples).
+  - Tudo que o automático sugere passa pelo `evaluateChanges`, com os mesmos limites da resposta da IA.
+  - Só melhora: nunca diminui parede, nem desliga suporte, nem mexe em quem já está melhor que a regra. Rodar duas vezes não muda mais nada.
+  - Sem conseguir medir a peça, não mexe no suporte e avisa.
+  - Suporte: conta como "no ar" o que passa de 30° sem apoio, fora vão de até 10 mm entre dois apoios e bolso fechado por dentro. Conferido com o Bambu Studio 2.9 em 6 arquivos: onde acusou, ele gerou suporte. O `analise.js` pode deixar passar partes muito pequenas.
+  - Pausa, troca de cor por altura ou camada variável travam a altura de camada (vale para a IA também): mudar tiraria a troca do lugar.
+  - Os números das regras (paredes 2/3/4/3, preenchimento 15% e 25%, topo de 0,8 mm, borda de 5 mm, primeira camada a 30 mm/s) são escolha nossa, não são da Bambu.
+  - Não vira a peça nem conserta malha: só avisa. Por isso a tela nunca promete resultado perfeito.
+- Tela enxuta (23/12/2026): saíram a barra de etapas e os campos impressora, bico, AMS, filamento e prioridade: o que importa vem do arquivo. Marca e "O que você quer melhorar?" ficam só na tela da IA. A preferência antiga guardada no navegador é mantida inteira; só `brand` é regravada.
+- Aviso flutuante só para erro. O resto aparece no próprio título, porque o aviso cobria o topo no celular.
+- No navegador de dentro do Instagram e do Facebook aparece um aviso para abrir no navegador, porque o download pode falhar lá. Falta testar num celular de verdade.
 - Toda chave alterada precisa entrar em `different_settings_to_system` (posição 0 para processo, uma por filamento, última para impressora). Sem isso, o Bambu Studio volta a chave para o valor do perfil do sistema ao abrir o projeto. Ao adicionar uma chave de filamento, inclua em `FILAMENT_KEYS` no `threemf.js`.
 - O `.env` vai para o repositório de propósito, porque o ID do Analytics é público. Segredo de verdade vai em `.env.local`.
 - Componente novo do shadcn: `npx shadcn@latest add <nome>` (o MCP do shadcn está instalado). O `components.json` existe (new-york, Tailwind v4, alias `@`). Depois de adicionar, confira o import do `cn` no arquivo novo.
@@ -67,9 +80,10 @@ O logo, o favicon e o ícone do iPhone ficam em `public/`, numa versão em cor �
 
 Usado pelo `/conferir-site` com `npm run dev`, no celular (390px) e no desktop (1366px):
 
-1. O app abre sem erros no console.
-2. Enviar um `.3mf` de teste. Se não houver na máquina, pergunte ao usuário qual usar. Impressora, bico, filamentos e objetos são preenchidos.
-3. Copiar o resumo: o texto sai com os dados do formulário.
-4. Colar um JSON de ajustes, incluindo uma chave fora da faixa: as mudanças aparecem com valor de antes e depois, e a chave fora da faixa aparece como ignorada.
-5. Desmarcar um ajuste e baixar o `-ajustado.3mf`. "Ajustar outro arquivo" volta para a etapa 1 sem perder impressora e filamento.
-6. A barra de etapas leva e volta entre as etapas liberadas, e a cena 3D do topo anima sem erro no console.
+1. O app abre sem erros no console e a cena 3D da home anima.
+2. "Ver um exemplo" mostra 3 ajustes e o botão "Agora com o meu arquivo".
+3. Enviar um `.3mf` de teste. Se não houver na máquina, pergunte ao usuário qual usar. Aparecem miniatura, impressora, bico, filamento e os ajustes.
+4. Trocar "Para que serve a peça?" refaz a lista na hora.
+5. Baixar: o título vira "Arquivo baixado." e o `-ajustado.3mf` abre com os valores mostrados.
+6. "Quero refinar com a minha IA": copiar o resumo, colar um JSON com uma chave fora da faixa (aparece ignorada), desmarcar um ajuste e baixar. O arquivo sai com o automático mais o que foi marcado.
+7. Enviar um arquivo que não é 3MF mostra o erro na tela.

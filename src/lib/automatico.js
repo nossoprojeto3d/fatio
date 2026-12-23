@@ -1,0 +1,79 @@
+// Modo automático: escolhe os ajustes pela forma da peça e pelo uso, sem IA e sem servidor.
+// Toda sugestão passa pelo mesmo filtro da resposta da IA (evaluateChanges): os limites são os do projeto.
+import { evaluateChanges } from './threemf.js';
+
+/** Usos da tela, com o nome que vai no resumo para a IA. */
+const USES = [
+  { id: 'decorar', label: 'Decorar', summary: 'Decorativa ou visual' },
+  { id: 'dia', label: 'Usar no dia a dia', summary: 'Funcional, uso leve' },
+  { id: 'forca', label: 'Aguentar força', summary: 'Funcional, com esforço mecânico' },
+  { id: 'vender', label: 'Vender', summary: 'Para vender, acabamento caprichado' },
+];
+
+const list = v => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
+const num = v => parseFloat(list(v)[0]);
+const PLATES = { 'Cool Plate': 'cool_plate_temp', 'Engineering Plate': 'eng_plate_temp', 'High Temp Plate': 'hot_plate_temp', 'Textured PEI Plate': 'textured_plate_temp', 'Supertack Plate': 'supertack_plate_temp' };
+
+/** pieces é o resultado de analyze(), ou null quando não deu para medir a peça. */
+function autoAdjust(p, use, pieces) {
+  const c = p.cfg, out = [], warnings = [];
+  const add = (chave, valor, titulo, motivo) => { if (chave in c) out.push({ chave, valor, titulo, motivo }); };
+  const nozzle = num(c.nozzle_diameter) || 0.4, looks = use === 'decorar' || use === 'vender';
+  const types = [...new Set(list(c.filament_type).map(String))];
+  const own = (piece, key) => p.objects.some(o => o.id === piece.id && o.overrides.includes(key));
+
+  if (pieces) {
+    const air = pieces.filter(x => x.suporte > 0 && !own(x, 'enable_support'));
+    if (air.length && String(c.enable_support) !== '1') {
+      add('enable_support', 1, 'Suporte onde a peça fica no ar', 'Tem parte sem nada embaixo. Sem suporte, o plástico cai ali.');
+      if (/manual/.test(String(c.support_type))) add('support_type', 'tree(auto)', 'Suporte colocado sozinho', 'O Bambu Studio acha os lugares certos, você não precisa pintar.');
+    } else if (air.length && /manual/.test(String(c.support_type))) {
+      warnings.push('O suporte deste projeto foi marcado à mão. Confira no Bambu Studio se ele cobre as partes que ficam no ar.');
+    }
+    // Alta e com pouco apoio: a borda extra segura a peça até o fim.
+    const slim = pieces.filter(x => x.altura > 15 && x.altura > 4 * Math.sqrt(x.base) && !own(x, 'brim_type'));
+    if (slim.length && ['auto_brim', 'no_brim'].includes(String(c.brim_type))) {
+      add('brim_type', 'outer_only', 'Borda extra na base', 'A peça é alta e apoia pouco na mesa. A borda segura e sai com a mão depois.');
+      if (num(c.brim_width) < 5) add('brim_width', 5, 'Largura da borda', 'Precisa de 5 mm para segurar bem.');
+    }
+    if (pieces.some(x => x.base < 20)) warnings.push('A peça quase não encosta na mesa nesta posição. Vire no Bambu Studio para apoiar o lado mais plano.');
+    if (pieces.some(x => x.base < 500) && num(c.initial_layer_speed) > 30) add('initial_layer_speed', 30, 'Primeira camada mais lenta', 'A base é pequena. Devagar, ela gruda melhor na mesa.');
+    // 40% do bico é a camada "fina" padrão da Bambu (0,16 no bico 0.4). Só ajuda em superfície curva.
+    const fine = +(nozzle * 0.4).toFixed(2);
+    if (looks && pieces.some(x => x.curvo > 0.15) && num(c.layer_height) > fine) add('layer_height', fine, 'Camadas mais finas', 'A peça tem curvas. Assim os degraus aparecem menos, mas demora mais.');
+    if (use === 'vender' && types.length === 1 && types[0] === 'PLA' && pieces.some(x => x.topoPlano > 500) && c.ironing_type === 'no ironing')
+      add('ironing_type', 'topmost', 'Topo alisado', 'O bico passa de novo no topo plano e tira os riscos. Demora mais.');
+  } else {
+    warnings.push('Não consegui medir o formato da peça. Confira no Bambu Studio se ela precisa de suporte.');
+  }
+
+  const walls = { decorar: 2, dia: 3, forca: 4, vender: 3 }[use];
+  if (num(c.wall_loops) < walls) add('wall_loops', walls, 'Paredes mais grossas', use === 'forca' ? 'É a parede que mais segura a força.' : 'Deixa a peça mais firme e esconde o preenchimento.');
+  const fill = num(c.sparse_infill_density);
+  if (use === 'forca' && fill < 25) add('sparse_infill_density', 25, 'Mais preenchimento', 'Ajuda a peça a não amassar.');
+  else if (use === 'dia' && fill < 15) add('sparse_infill_density', 15, 'Mais preenchimento', 'Deixa a peça mais firme no uso.');
+  else if (use === 'decorar' && fill > 15 && fill <= 50) add('sparse_infill_density', 15, 'Menos preenchimento', 'É decoração. Gasta menos filamento e termina antes.');
+  if ((use === 'forca' || use === 'dia') && ['grid', 'line', 'lightning'].includes(c.sparse_infill_pattern)) add('sparse_infill_pattern', 'gyroid', 'Preenchimento em ondas', 'Segura a força em todas as direções.');
+  // Topo com menos de 0,8 mm afunda entre as linhas do preenchimento.
+  const top = Math.ceil(0.8 / (Number((out.find(x => x.chave === 'layer_height') || {}).valor) || num(c.layer_height) || 0.2) - 1e-6);
+  if (fill > 0 && num(c.top_shell_layers) > 0 && num(c.top_shell_layers) < top) add('top_shell_layers', top, 'Topo mais fechado', 'Evita buracos e ondas na parte de cima.');
+
+  // Temperatura fora da faixa do filamento volta para o limite mais perto.
+  for (const key of ['nozzle_temperature', 'nozzle_temperature_initial_layer']) {
+    const now = list(c[key]).map(Number), self = list(c.filament_self_index), lo = list(c.nozzle_temperature_range_low).map(Number), hi = list(c.nozzle_temperature_range_high).map(Number);
+    const fixed = now.map((t, i) => { const f = self.length === now.length ? Number(self[i]) - 1 : i; return lo[f] > 0 && hi[f] > lo[f] ? Math.min(hi[f], Math.max(lo[f], t)) : t; });
+    if (fixed.some((t, i) => t !== now[i])) add(key, fixed, key === 'nozzle_temperature' ? 'Temperatura do filamento corrigida' : 'Temperatura da primeira camada corrigida', 'Estava fora da faixa que o filamento aceita.');
+  }
+  const plate = PLATES[c.curr_bed_type];
+  if (plate && list(c[plate]).some(t => Number(t) === 0)) warnings.push('A mesa escolhida no projeto não é indicada para este filamento. Troque o tipo de mesa no Bambu Studio.');
+  if (types.some(t => /^(ABS|ASA|PC|PA)\b/.test(t)) && /\b(A1|A1 mini|P1P|A2L)$/.test(String(c.printer_model))) warnings.push(types.join(' e ') + ' costuma empenar em impressora aberta. O ideal é uma impressora fechada.');
+  if (p.fixedLayers && looks) warnings.push('O projeto tem altura de camada própria, pausa ou troca de cor por altura. Por isso não mexi nas camadas.');
+
+  const items = evaluateChanges(p, out)
+    .map((r, i) => ({ ...r, title: out[i].titulo }))
+    // Se todas as peças têm valor próprio nesta chave, a mudança não teria efeito nenhum.
+    .filter(r => r.status === 'change' && !(p.objects.length && r.conflicts.length === p.objects.length));
+  return { items, warnings };
+}
+
+export { autoAdjust, USES };

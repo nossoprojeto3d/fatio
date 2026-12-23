@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { openProject, buildSummary, extractJson, evaluateChanges, buildModified, makeExample } from "../src/lib/threemf.js"
 
-const form = { printer: "Bambu Lab A1", nozzle: "0.4", ams: "AMS lite (4 cores)", filType: "PLA", brand: "Multifila", use: "Decorativa", prio: "Equilibrada", notes: "" }
+const form = { brand: "Multifila", use: "Decorativa", notes: "" }
 const RESP = '```json\n{"alteracoes":[' +
   '{"chave":"layer_height","valor":"0.16","motivo":"detalhe"},' +
   '{"chave":"wall_loops","valor":4},' +

@@ -6,25 +6,28 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 
 const QA: [string, string][] = [
   [
-    "Por que pedir ao Claude em vez de usar regras prontas?",
-    "O ajuste certo depende da peça, da impressora e do filamento. O Claude lê os dados do seu projeto e sugere valores para esse caso, em vez de aplicar uma tabela fixa. Quando as boas práticas de impressão mudam, as sugestões mudam junto, sem precisar atualizar o app.",
+    "Como o Fatiô decide os ajustes?",
+    "Ele mede a peça na posição em que ela está na mesa: o que fica no ar, quanto ela apoia, a altura e as curvas. Junta isso com o uso que você escolheu e muda só o que precisa. O que já está bom fica como está.",
   ],
-  ["Tem custo ou precisa de chave de API?", "O app não cobra nada e não usa chave de API. As sugestões vêm da conversa que você abre no Claude e cola de volta aqui."],
+  [
+    "O resultado é garantido?",
+    "Não. O Fatiô cuida das configurações, mas não vira a peça, não conserta modelo com defeito e não conhece o estado da sua impressora. Olhe a prévia no Bambu Studio antes de imprimir.",
+  ],
+  [
+    "O que faço com o arquivo baixado?",
+    "Abra no Bambu Studio, clique em fatiar e mande imprimir. O fatiamento antigo sai do arquivo, para ninguém imprimir a versão sem os ajustes.",
+  ],
   [
     "Meu arquivo vai para algum servidor?",
-    "Não. O 3MF é lido e regravado dentro do navegador. Só o texto do resumo sai daqui, e apenas quando você o copia e cola no Claude.",
+    "Não. Ele é lido e ajustado dentro do seu navegador. Se você quiser refinar com a sua IA, só o texto do resumo sai daqui, e é você quem copia e cola.",
   ],
   [
-    "O que o app consegue alterar?",
-    "Cerca de 55 configurações do Bambu Studio: qualidade e camadas, paredes e preenchimento, suportes e brim, velocidades e temperaturas, ventoinha e torre de limpeza do multicolor. Valores fora de limites seguros e chaves desconhecidas são ignorados e aparecem na lista.",
-  ],
-  [
-    "Por que fatiar de novo no Bambu Studio?",
-    "O app muda as configurações do projeto, mas não gera o G-code. Abra o arquivo ajustado, confira no preview e fatie para valer as alterações.",
+    "Tem custo?",
+    "Não. O Fatiô não cobra nada. Para refinar, você usa a conta que já tem no Claude, no ChatGPT ou no Gemini.",
   ],
   [
     "O 3MF não abriu ou faltou configuração.",
-    "O app só aceita projetos salvos pelo Bambu Studio (Arquivo, Salvar projeto como), porque é lá que ficam as configurações. Um 3MF exportado só com a malha não serve.",
+    "O Fatiô só aceita projetos salvos pelo Bambu Studio (Arquivo, Salvar projeto como), porque é lá que ficam as configurações. Um 3MF só com o modelo não serve: abra no Bambu Studio e salve como projeto.",
   ],
 ]
 
@@ -35,7 +38,7 @@ export function Duvidas({ open, onOpenChange }: { open: boolean; onOpenChange: (
       <SheetContent side="right" className="w-full gap-0 overflow-y-auto border-hairline-strong bg-background sm:max-w-md">
         <SheetHeader className="px-5 pt-6 pb-2 sm:px-6">
           <SheetTitle className="text-2xl font-semibold tracking-[-0.03em]">Dúvidas comuns</SheetTitle>
-          <SheetDescription className="sr-only">Por que usar o Claude, o que o app altera, privacidade e custo.</SheetDescription>
+          <SheetDescription className="sr-only">Como o Fatiô decide, garantia, privacidade e custo.</SheetDescription>
         </SheetHeader>
         <div className="grid gap-5 px-5 pb-8 sm:px-6">
           <Accordion
@@ -50,10 +53,6 @@ export function Duvidas({ open, onOpenChange }: { open: boolean; onOpenChange: (
               </AccordionItem>
             ))}
           </Accordion>
-          <p className="flex items-start gap-2.5 rounded-xl border border-hairline-strong bg-card/60 p-4 text-sm text-muted-foreground">
-            <ShieldCheck weight="duotone" className="mt-0.5 size-5 shrink-0 text-primary-ink" />
-            Tudo roda no seu navegador. O arquivo, o nome dele e a resposta do Claude não são enviados para lugar nenhum.
-          </p>
         </div>
       </SheetContent>
     </Sheet>
