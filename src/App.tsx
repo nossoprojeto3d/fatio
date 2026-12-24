@@ -117,7 +117,8 @@ function medir(buf: ArrayBuffer, atual: { current: Worker | null }, avisar: (p: 
 
 /** Foca e põe no meio: o rodapé fixo cobriria o campo no celular pequeno. */
 function focarCampo(id: string) {
-  const campo = document.getElementById(id)
+  // "-cel" é a versão do celular do mesmo campo: vale a que está na tela
+  const campo = [id, `${id}-cel`].map((i) => document.getElementById(i)).find((e) => e?.offsetParent)
   campo?.focus({ preventScroll: true })
   campo?.scrollIntoView({ block: "center" })
   if (campo instanceof HTMLSelectElement) {
@@ -457,7 +458,7 @@ export default function App() {
     : !minha ? ["fPrinter", "Selecione a sua impressora"]
     : !meuBico ? ["fBico", "Selecione o bico"]
     : !placa ? ["fPlaca", "Selecione a placa da mesa"]
-    : !uso ? ["uso-decorar", "Conte para que serve a peça"]
+    : !uso ? ["fServe", "Conte para que serve a peça"]
     : uso === "outro" && !usoTexto.trim() ? ["fUso", "Escreva para que serve a peça"]
     : !marca ? ["fBrand", "Selecione a marca do filamento"]
     : !material ? ["fMaterial", "Selecione o material"]
@@ -1013,12 +1014,25 @@ export default function App() {
                             </Field>
                           </div>
                         </div>}
-                        <fieldset>
+                        {/* No celular, uma lista: seis botões apertavam a tela (Junior, 24/12/2026) */}
+                        <Field className="gap-2 sm:hidden">
+                          <Label htmlFor="fServe-cel" className="text-base font-medium">Para que serve a peça?</Label>
+                          <NativeSelect id="fServe-cel" value={uso} onChange={(e) => escolherUso(e.target.value as UseId)} className={CAMPO}>
+                            <option value="" disabled>Selecione</option>
+                            {USES.map((u) => (
+                              <option key={u.id} value={u.id}>{u.label}</option>
+                            ))}
+                          </NativeSelect>
+                          {uso === "outro" && (
+                            <Input id="fUso-cel" aria-label="Escreva para que serve a peça" autoComplete="off" maxLength={200} value={usoTexto} onChange={(e) => { setUsoTexto(e.target.value); limparIa() }} placeholder="Ex.: suporte que fica no sol" className="h-11 rounded-xl bg-background/60 text-base md:text-base dark:bg-background/60" />
+                          )}
+                        </Field>
+                        <fieldset className="max-sm:hidden">
                           <legend className="mb-2 text-base font-medium">Para que serve a peça?</legend>
                           <div className="grid auto-rows-fr grid-cols-2 gap-2 lg:grid-cols-3">
                             {USES.map((u) => (
                               <label key={u.id} className={OPCAO}>
-                                <input type="radio" id={`uso-${u.id}`} name="uso" value={u.id} aria-label={u.label} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
+                                <input type="radio" id={u.id === "decorar" ? "fServe" : undefined} name="uso" value={u.id} aria-label={u.label} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
                                 {u.id === "outro" && uso === "outro" ? (
                                   // O próprio botão vira o campo de escrever
                                   <input id="fUso" aria-label="Escreva para que serve a peça" autoComplete="off" maxLength={200} value={usoTexto} onChange={(e) => { setUsoTexto(e.target.value); limparIa() }} placeholder="Ex.: suporte que fica no sol" className="w-full min-w-0 bg-transparent text-base text-ellipsis outline-none placeholder:text-muted-foreground" />
