@@ -1047,7 +1047,7 @@ export default function App() {
                             ))}
                           </NativeSelect>
                           {uso === "outro" && (
-                            <Input id="fUso-cel" aria-label="Escreva para que serve a peça" autoComplete="off" maxLength={200} value={usoTexto} onChange={(e) => { setUsoTexto(e.target.value); limparIa() }} placeholder="Ex.: suporte que fica no sol" className="h-11 rounded-xl bg-background/60 text-base md:text-base dark:bg-background/60" />
+                            <Input id="fUso-cel" aria-label="Escreva para que serve a peça" autoComplete="off" maxLength={200} value={usoTexto} onChange={(e) => { setUsoTexto(e.target.value); limparIa() }} placeholder="Ex.: suporte" className="h-11 rounded-xl bg-background/60 text-base md:text-base dark:bg-background/60" />
                           )}
                         </Field>
                         <fieldset className="max-sm:hidden">
@@ -1058,7 +1058,7 @@ export default function App() {
                                 <input type="radio" id={u.id === "decorar" ? "fServe" : undefined} name="uso" value={u.id} aria-label={u.label} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
                                 {u.id === "outro" && uso === "outro" ? (
                                   // O próprio botão vira o campo de escrever
-                                  <input id="fUso" aria-label="Escreva para que serve a peça" autoComplete="off" maxLength={200} value={usoTexto} onChange={(e) => { setUsoTexto(e.target.value); limparIa() }} placeholder="Ex.: suporte que fica no sol" className="w-full min-w-0 bg-transparent text-base text-ellipsis outline-none placeholder:text-muted-foreground" />
+                                  <input id="fUso" aria-label="Escreva para que serve a peça" autoComplete="off" maxLength={200} value={usoTexto} onChange={(e) => { setUsoTexto(e.target.value); limparIa() }} placeholder="Ex.: suporte" className="w-full min-w-0 bg-transparent text-base text-ellipsis outline-none placeholder:text-muted-foreground" />
                                 ) : (
                                   u.label
                                 )}
