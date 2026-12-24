@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   CaretLeft,
+  CaretRight,
   ChatCircleText,
   ClipboardText,
   Check,
@@ -47,9 +48,9 @@ const BRANDS = ["Multifila", "Voolt3D", "Bambu Lab", "3D Lab", "Polymaker", "eSu
 const IMPRESSORAS = ["A1", "A1 mini", "A2L", "P1P", "P1S", "P2S", "X1 Carbon", "X1E", "X2D", "H2S", "H2D", "H2D Pro", "H2C"].map((n) => "Bambu Lab " + n)
 const PREFS_KEY = "ajuste3mf.prefs"
 const IAS = [
-  { nome: "Claude", href: "https://claude.ai/new", destino: "claude.ai" },
-  { nome: "ChatGPT", href: "https://chatgpt.com/", destino: "chatgpt.com" },
-  { nome: "Gemini", href: "https://gemini.google.com/app", destino: "gemini.google.com" },
+  { nome: "Claude", logo: "ia/claude.svg", href: "https://claude.ai/new", destino: "claude.ai" },
+  { nome: "ChatGPT", logo: "ia/chatgpt.svg", href: "https://chatgpt.com/", destino: "chatgpt.com" },
+  { nome: "Gemini", logo: "ia/gemini.svg", href: "https://gemini.google.com/app", destino: "gemini.google.com" },
 ]
 // O navegador de dentro do Instagram e do Facebook pode não baixar arquivos gerados na página.
 const NAVEGADOR_INTERNO = /Instagram|FBAN|FBAV/.test(navigator.userAgent)
@@ -196,30 +197,44 @@ function LinkAcao({ onClick, className, children }: { onClick: () => void; class
   )
 }
 
-/** A imagem da peça: a capa do projeto ou todas as placas dele. */
+/** A imagem da peça: a capa do projeto ou uma placa por vez, com setas (no celular, também arrastando). */
 function ImagemPeca({ imagens, className }: { imagens: string[]; className?: string }) {
+  const trilho = useRef<HTMLDivElement>(null)
+  const [atual, setAtual] = useState(0)
+  const reduce = useReducedMotion()
   const n = imagens.length
-  const mostra = n > 9 ? 8 : n
+  function ir(passo: number) {
+    const t = trilho.current
+    t?.scrollTo({ left: ((atual + passo + n) % n) * t.clientWidth, behavior: reduce ? "auto" : "smooth" })
+  }
   return (
-    <div
-      role="img"
-      aria-label={n > 1 ? `As ${n} placas do projeto` : "A peça do projeto"}
-      className={cn(
-        "grid min-h-0 gap-1.5 bg-[radial-gradient(circle_at_50%_45%,#4b4f58,#1b1c20_78%)] p-3 max-lg:pb-8",
-        n > 1 && (n < 5 ? "auto-cols-fr grid-flow-col lg:grid-flow-row lg:grid-cols-2" : "grid-cols-5 lg:grid-cols-3"),
-        className
-      )}
-    >
+    <div role="group" aria-label={n > 1 ? "Placas do projeto" : "A peça do projeto"} className={cn("relative bg-[radial-gradient(circle_at_50%_45%,#4b4f58,#1b1c20_78%)]", className)}>
       {n ? (
-        imagens.slice(0, mostra).map((src) => (
-          <span key={src} className={cn("relative min-h-0", n > 1 && "rounded-lg bg-white/10")}>
-            <img src={src} alt="" className="absolute inset-0 size-full object-contain" />
-          </span>
-        ))
+        <div
+          ref={trilho}
+          onScroll={(e) => setAtual(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
+          className="absolute inset-0 flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {imagens.map((src, i) => (
+            <img key={src} src={src} alt={n > 1 ? `Placa ${i + 1}` : ""} className={cn("size-full shrink-0 snap-center object-contain p-3 max-lg:pb-8 lg:p-5", n > 1 && "px-14 max-lg:pt-10 lg:px-14")} />
+          ))}
+        </div>
       ) : (
-        <Cube weight="duotone" className="size-16 place-self-center text-primary-ink" />
+        <Cube weight="duotone" className="absolute inset-0 m-auto size-16 text-primary-ink" />
       )}
-      {n > mostra && <span className="grid place-items-center rounded-lg bg-white/10 text-sm font-medium">+{n - mostra}</span>}
+      {n > 1 && (
+        <>
+          <Button variant="outline" size="icon" aria-label="Placa anterior" onClick={() => ir(-1)} className="absolute top-1/2 left-2 size-11 -translate-y-1/2 rounded-full max-lg:-mt-2.5 dark:bg-card/80 dark:hover:bg-card">
+            <CaretLeft weight="bold" className="size-5" />
+          </Button>
+          <Button variant="outline" size="icon" aria-label="Próxima placa" onClick={() => ir(1)} className="absolute top-1/2 right-2 size-11 -translate-y-1/2 rounded-full max-lg:-mt-2.5 dark:bg-card/80 dark:hover:bg-card">
+            <CaretRight weight="bold" className="size-5" />
+          </Button>
+          <span aria-live="polite" className="absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 text-sm font-medium whitespace-nowrap tabular-nums lg:top-auto lg:bottom-4">
+            Placa {atual + 1} de {n}
+          </span>
+        </>
+      )}
     </div>
   )
 }
@@ -288,7 +303,7 @@ export default function App() {
   const [ia, setIa] = useState(false)
 
   const worker = useRef<Worker | null>(null)
-  const detalhesResumo = useRef<HTMLDetailsElement>(null)
+  const [inteiro, setInteiro] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const toolRef = useRef<HTMLElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -378,6 +393,11 @@ export default function App() {
   const summary = useMemo(
     () => (ia && base ? buildSummary(base, { printer: impressora, brand: marca, use: usoDito || usoAtual.summary }, fileName, { pieces: pecas, applied: auto.items, warnings: auto.warnings, rules: RULES }) : ""),
     [ia, base, impressora, marca, usoAtual, usoDito, fileName, pecas, auto]
+  )
+  // O que fica à vista antes da IA: sem os ajustes do Fatiô, que só aparecem no Conferir
+  const previa = useMemo(
+    () => (ia && project ? buildSummary(project, { printer: impressora, brand: marca, use: usoDito || usoAtual.summary }, fileName, { pieces: pecas, applied: [], warnings: [], rules: RULES }) : ""),
+    [ia, project, impressora, marca, usoAtual, usoDito, fileName, pecas]
   )
   const imagens = useMemo(() => project?.thumbs.map((b) => URL.createObjectURL(b)) ?? [], [project])
   useEffect(() => () => imagens.forEach((u) => URL.revokeObjectURL(u)), [imagens])
@@ -537,10 +557,11 @@ export default function App() {
       await copia
     } catch {
       setCopiado(false)
-      if (detalhesResumo.current) detalhesResumo.current.open = true
-      const ta = document.getElementById("summary") as HTMLTextAreaElement | null
-      ta?.focus()
-      ta?.select()
+      setInteiro(true)
+      requestAnimationFrame(() => {
+        focarCampo("summary")
+        ;(document.getElementById("summary") as HTMLTextAreaElement | null)?.select()
+      })
       toast.info("Selecionei o pedido. Copie por aqui e cole na sua IA.")
     }
   }
@@ -612,6 +633,13 @@ export default function App() {
     exit: reduce ? { opacity: 0 } : { opacity: 0, y: -10, filter: "blur(4px)" },
     transition: { duration: 0.45, ease: EASE },
   }
+
+  const botaoColar = (
+    <Button size="lg" variant={copiado ? "default" : "outline"} className={cn("h-13 rounded-xl text-base lg:h-12 lg:px-6", copiado && "btn-hot")} onClick={() => (aMao && paste.trim() ? conferir(paste) : colar())}>
+      <ClipboardText weight="bold" />
+      {aMao && paste.trim() ? "Conferir resposta" : "Colar a resposta"}
+    </Button>
+  )
 
   return (
     <MotionConfig reducedMotion="user">
@@ -804,8 +832,9 @@ export default function App() {
                 {/* A peça, sempre à vista, e em que passo a pessoa está */}
                 <section aria-label="Sua peça" className="flex shrink-0 flex-col lg:w-[400px] lg:border-r lg:border-hairline">
                   <ImagemPeca
+                    key={imagens[0]}
                     imagens={imagens}
-                    className={cn("shrink-0 lg:h-auto lg:min-h-[140px] lg:flex-1 lg:p-5", passo === 3 ? "h-[clamp(110px,27dvh,250px)]" : "h-[clamp(92px,17dvh,170px)]")}
+                    className={cn("shrink-0 lg:h-auto lg:min-h-[140px] lg:flex-1", passo === 3 ? "h-[clamp(110px,27dvh,250px)]" : imagens.length > 1 ? "h-[clamp(138px,21dvh,200px)]" : "h-[clamp(92px,17dvh,170px)]")}
                   />
                   <div className="grid gap-4 p-6 pt-4 max-lg:hidden">
                     <div className="flex items-center gap-2">
@@ -910,8 +939,8 @@ export default function App() {
                       </div>
                     </m.section>
                   ) : !applied || !linhas ? (
-                    <m.section key="ia" aria-labelledby="s2" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0 lg:overflow-y-auto">
-                      <div className="grid content-start gap-4 px-4 pt-3 pb-4 max-lg:flex-1 sm:px-6 lg:gap-5 lg:p-8 lg:pb-3">
+                    <m.section key="ia" aria-labelledby="s2" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+                      <div className="flex flex-1 flex-col gap-4 px-4 pt-3 pb-4 *:shrink-0 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:p-8 lg:pb-5">
                         <div>
                           <h2 id="s2" ref={headingRef} tabIndex={-1} className={TITULO}>Mande para a sua IA</h2>
                           <p className="mt-1.5 text-muted-foreground lg:text-[17px]">
@@ -923,8 +952,9 @@ export default function App() {
                             <legend className="sr-only">Qual IA você usa?</legend>
                             <div className="grid grid-cols-3 gap-2">
                               {IAS.map((a) => (
-                                <label key={a.nome} className={cn(OPCAO, "justify-center max-sm:px-1")}>
+                                <label key={a.nome} className={cn(OPCAO, "justify-center gap-2 max-sm:px-1 max-[359px]:gap-1 max-[359px]:text-[13px]")}>
                                   <input type="radio" name="ia" value={a.nome} checked={iaNome === a.nome} onChange={() => { setIaNome(a.nome); guardarPref({ ia: a.nome }) }} className="sr-only" />
+                                  <img src={import.meta.env.BASE_URL + a.logo} alt="" className="size-5 shrink-0 max-[359px]:size-4" />
                                   {a.nome}
                                 </label>
                               ))}
@@ -944,15 +974,33 @@ export default function App() {
                             <Textarea id="paste" value={paste} spellCheck={false} autoComplete="off" onChange={(e) => setPaste(e.target.value)} className="field-sizing-fixed h-28 resize-none lg:h-20 rounded-xl bg-background/60 text-base md:text-base lg:text-sm dark:bg-background/60" />
                           </Field>
                         )}
+                        {!medindo && (!aMao || inteiro) && (
+                          <div className="flex min-h-36 flex-1 flex-col overflow-hidden rounded-xl border border-hairline-strong bg-background/50">
+                            <div className="flex min-h-11 items-center justify-between gap-3 border-b border-hairline pl-4">
+                              <span className="text-[15px] font-medium">Seu pedido</span>
+                              <Button variant="ghost" className="h-11 px-4 text-muted-foreground hover:text-foreground" onClick={() => setInteiro(!inteiro)}>{inteiro ? "Ver menos" : "Ver inteiro"}</Button>
+                            </div>
+                            <div className="relative flex-1">
+                              {inteiro ? (
+                                <textarea id="summary" readOnly value={summary} aria-label="Pedido para a IA" spellCheck={false} className="absolute inset-0 size-full resize-none bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed text-muted-foreground outline-none" />
+                              ) : (
+                                // Sem seleção: copiar daqui levaria o pedido incompleto
+                                <div tabIndex={0} role="region" aria-label="Parte do pedido" className="absolute inset-0 overflow-y-auto px-4 py-3 font-mono text-[13px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:ring-inset">{previa}</div>
+                              )}
+                            </div>
+                          </div>
+                        )}
                         {!isExample && !medindo && (
-                          <details ref={detalhesResumo} className="text-sm text-muted-foreground lg:order-last">
-                            <summary className="flex min-h-11 w-fit cursor-pointer items-center underline underline-offset-4 hover:text-foreground lg:min-h-0">Ver o pedido</summary>
-                            <textarea id="summary" readOnly value={summary} aria-label="Pedido para a IA" spellCheck={false} className="mt-1 block h-40 w-full resize-none rounded-xl border border-hairline-strong bg-background/70 p-3 font-mono text-[12.5px] leading-relaxed outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40" />
-                          </details>
+                          <div className="flex items-center gap-3 rounded-xl border border-dashed border-input p-3 pl-5 max-lg:hidden">
+                            <span className="grid flex-1">
+                              <span className="font-medium">Já tem a resposta?</span>
+                              <span className="text-sm text-muted-foreground">Copie lá e cole aqui.</span>
+                            </span>
+                            {botaoColar}
+                          </div>
                         )}
                       </div>
-                      {/* No computador, copiar fica logo abaixo das opções e colar no pé; no celular, os dois ficam no rodapé */}
-                      <div className="grid grid-cols-1 gap-2 max-lg:sticky max-lg:bottom-0 max-lg:z-10 max-lg:border-t max-lg:border-hairline max-lg:bg-card max-lg:px-4 max-lg:py-3 sm:max-lg:px-6 lg:flex lg:flex-1 lg:flex-col lg:justify-between lg:gap-4 lg:px-8 lg:pb-6">
+                      <div className={cn(RODAPE, "grid-cols-1 gap-2")}>
                         {isExample || medindo ? (
                           <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={() => conferir(RESPOSTA_EXEMPLO)} disabled={medindo}>
                             {medindo && <CircleNotch weight="bold" className="animate-spin" />}
@@ -966,21 +1014,8 @@ export default function App() {
                                 {copiado ? "Copiado. Abrir de novo" : `Copiar pedido e abrir o ${iaNome}`}
                               </a>
                             </Button>
-                            <div className="grid items-center gap-3 lg:flex lg:rounded-xl lg:border lg:border-dashed lg:border-input lg:p-3 lg:pl-5">
-                              <span className="grid flex-1 max-lg:hidden">
-                                <span className="font-medium">Já tem a resposta?</span>
-                                <span className="text-sm text-muted-foreground">Copie lá e cole aqui.</span>
-                              </span>
-                              <Button
-                                size="lg"
-                                variant={copiado ? "default" : "outline"}
-                                className={cn("h-13 rounded-xl text-base lg:h-12 lg:px-6", copiado && "btn-hot")}
-                                onClick={() => (aMao && paste.trim() ? conferir(paste) : colar())}
-                              >
-                                <ClipboardText weight="bold" />
-                                {aMao && paste.trim() ? "Conferir resposta" : "Colar a resposta"}
-                              </Button>
-                            </div>
+                            {/* No celular, colar fica junto do polegar */}
+                            <div className="grid lg:hidden">{botaoColar}</div>
                           </>
                         )}
                       </div>

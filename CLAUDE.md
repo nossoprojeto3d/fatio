@@ -63,11 +63,12 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
 - Objetivo do app (Junior, 23/12/2026): quem não sabe fatiar entra com o arquivo e sai com ele pronto, sem sair do Fatiô e **sem nenhum custo para nós** (nada de IA paga por nós nem servidor).
 - **A IA é obrigatória antes de ver qualquer ajuste** (Junior, 23/12/2026: "se ver a edição pronta vai ignorar e achar que tá pronto"). Os passos 1 e 2 não mostram ajuste, contagem nem botão de baixar, e nenhum texto diz que já está pronto. Substitui a direção "Já sai pronto" do mesmo dia.
   - Layout A1, "peça à vista", escolhido entre três. Descartados: A2, etapas que abrem uma embaixo da outra; A3, tela cheia. Antes deles: coluna central, tudo numa tela só, conversa, e caixa da IA ao lado dos ajustes prontos.
+  - O botão principal fica sempre no rodapé, igual em todos os passos; "Colar a resposta" fica na mesma tela (pedido do Junior, 23/12/2026). O pedido aparece aberto em parte, sem os ajustes do Fatiô, para não mostrá-los antes da IA; "Ver inteiro" mostra tudo. As logos das IAs ficam em `public/ia/` (vieram do svgl.app).
   - Um toque copia o pedido e abre a IA; outro cola a resposta. Se o navegador não deixar colar, abre um campo. Colar o próprio pedido é barrado em `extractJson`: o exemplo de JSON dentro dele viraria resposta.
   - Conferir é uma lista só (`joinChanges` em `automatico.js`), uma linha por chave, com "Fatiô" ou "Sua IA". Se os dois mexem na mesma chave, vale a da IA, menos quando ela tira uma proteção (fica a do Fatiô, com aviso) ou quer deixar como estava (chega desmarcada). Desmarcar volta ao valor do arquivo.
   - O aviso de outra impressora e os da peça aparecem só no Conferir.
   - O exemplo usa uma resposta pronta (`RESPOSTA_EXEMPLO`), porque ali não há o que mandar para a IA.
-- **Imagem da peça** (23/12/2026): projeto com várias placas ou objetos mostra a capa (`Auxiliaries/.thumbnails/thumbnail_middle.png`, comum nos baixados do MakerWorld), a única imagem da peça montada; sem capa, mostra todas as placas. Montar as partes sozinho não dá: o 3MF guarda onde cada uma está na mesa, não como se encaixam.
+- **Imagem da peça** (23/12/2026): projeto com várias placas ou objetos mostra a capa (`Auxiliaries/.thumbnails/thumbnail_middle.png`, comum nos baixados do MakerWorld), a única imagem da peça montada; sem capa, mostra uma placa por vez, com setas, "Placa 1 de 4" e arrastar no celular. Descartado: todas as placas num quadriculado (o Junior não gostou, e esticava em monitor alto). Montar as partes sozinho não dá: o 3MF guarda onde cada uma está na mesa, não como se encaixam.
 - **Ajustes do Fatiô** (`autoAdjust`): entram na lista do Conferir e no pedido para a IA.
   - Tudo que o automático sugere passa pelo `evaluateChanges`, com os mesmos limites da resposta da IA.
   - Só melhora: nunca diminui parede, nem desliga suporte, nem mexe em quem já está melhor que a regra. Rodar duas vezes não muda mais nada.
@@ -101,7 +102,7 @@ Usado pelo `/conferir-site` com `npm run dev`, no celular (390px) e no desktop (
 
 1. O app abre sem erros no console e a cena 3D da home anima.
 2. "Ver um exemplo", "Continuar", "Ver a resposta de exemplo": lista com itens do Fatiô e da IA, e o botão "Agora com o meu arquivo".
-3. Enviar um `.3mf` de teste. Se não houver na máquina, pergunte ao usuário qual usar. Aparecem a peça (todas as placas ou a capa), a impressora, o bico e o filamento. Nenhum ajuste, contagem ou botão de baixar antes da resposta da IA.
+3. Enviar um `.3mf` de teste. Se não houver na máquina, pergunte ao usuário qual usar. Aparecem a peça (a capa, ou uma placa por vez com setas), a impressora, o bico e o filamento. Nenhum ajuste, contagem ou botão de baixar antes da resposta da IA.
 4. "Copiar pedido e abrir": abre a IA escolhida e o pedido copiado tem medidas, regras e limites. Colar o próprio pedido dá erro.
 5. Colar um JSON com uma chave fora da faixa (fica em "não entrou"), uma igual à do Fatiô com outro valor (uma linha só, "Sua IA") e `enable_support` 0 numa peça com parte no ar (fica o suporte). Com outra impressora escolhida, o aviso aparece em cima da lista.
 6. Desmarcar um item muda a contagem, e o arquivo baixado mantém o valor original dele; sem nenhum marcado, o botão trava. Baixar troca o título para "Arquivo baixado.".
