@@ -2,27 +2,24 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m, useReducedMotion } from "motion/react"
 import { toast } from "sonner"
 import {
-  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   CaretLeft,
   ChatCircleText,
+  ClipboardText,
   Check,
-  CheckCircle,
   CircleNotch,
   Copy,
   Cube,
   DownloadSimple,
   FileArrowUp,
   InstagramLogo,
-  MagicWand,
   UploadSimple,
   Warning,
   WarningOctagon,
 } from "@phosphor-icons/react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
@@ -36,8 +33,8 @@ import { ParceiroLateral } from "@/components/parceiro"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { ConsentBanner } from "@/components/consent-banner"
-import { applyChanges, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, type Change, type Project } from "@/lib/threemf"
-import { autoAdjust, guardAi, USES, type Peca, type UseId } from "@/lib/automatico"
+import { applyChanges, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, type Project } from "@/lib/threemf"
+import { autoAdjust, guardAi, joinChanges, RULES, USES, type Linha, type Peca, type UseId } from "@/lib/automatico"
 
 // A cena 3D é pesada (Three.js): carrega à parte, depois do resto da página.
 const PrintScene = lazy(() => import("@/components/print-scene"))
@@ -57,13 +54,24 @@ const IAS = [
 // O navegador de dentro do Instagram e do Facebook pode não baixar arquivos gerados na página.
 const NAVEGADOR_INTERNO = /Instagram|FBAN|FBAV/.test(navigator.userAgent)
 
+const TITULO = "text-[26px] leading-tight font-semibold tracking-[-0.03em] outline-none lg:text-[34px]"
+const CAMPO = "h-11 w-full rounded-xl bg-background/60 text-base md:text-base dark:bg-background/60"
+const OPCAO =
+  "flex min-h-11 cursor-pointer items-center rounded-xl border border-input px-3 py-2 text-[15px] leading-tight text-foreground/85 transition-colors hover:border-primary/60 has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
+const RODAPE = "sticky bottom-0 z-10 grid border-t border-hairline bg-card px-4 py-3 sm:px-6 lg:px-8 lg:py-4"
+
 type Tela = "home" | "ferramenta"
 /** Em que passo está a entrada atual do histórico. Sem número: 1 na ferramenta, 0 no início. */
 const passoDoHistorico = () => (location.hash === "#ferramenta" ? ((history.state as { passo?: number } | null)?.passo ?? 1) : 0)
 const lerTela = (): Tela => (location.hash === "#ferramenta" ? "ferramenta" : "home")
 
-const STATUS_LABEL = { change: "Muda", same: "Já está assim", bad: "Ignorada" } as const
-const STATUS_VARIANT = { change: "default", same: "secondary", bad: "destructive" } as const
+// No exemplo não há IA para consultar: esta é a resposta que ela daria.
+const RESPOSTA_EXEMPLO = JSON.stringify({
+  alteracoes: [
+    { chave: "nozzle_temperature", valor: 225, motivo: "Um pouco mais quente, as camadas grudam melhor." },
+    { chave: "outer_wall_speed", valor: 120, motivo: "Mais devagar por fora, a parede sai mais lisa e firme." },
+  ],
+})
 
 const EASE = [0.22, 1, 0.36, 1] as const
 
@@ -111,6 +119,39 @@ function medir(buf: ArrayBuffer, atual: { current: Worker | null }, avisar: (p: 
   w.postMessage(buf)
 }
 
+/** Copia na hora do toque. A cópia antiga vem primeiro porque é imediata: a nova pode falhar quando outra aba abre junto. */
+async function copiar(texto: string) {
+  const ta = document.createElement("textarea")
+  ta.value = texto
+  ta.readOnly = true
+  ta.style.cssText = "position:fixed;top:0;opacity:0;font-size:16px"
+  document.body.append(ta)
+  ta.select()
+  ta.setSelectionRange(0, texto.length)
+  const deu = document.execCommand("copy")
+  ta.remove()
+  if (!deu) await navigator.clipboard.writeText(texto)
+}
+
+/** Os nomes internos do Bambu Studio em português. Os padrões de preenchimento sem tradução comum ficam como estão. */
+const NOMES: Record<string, string> = {
+  classic: "clássico", arachne: "Arachne", nearest: "mais perto", aligned: "alinhada", back: "atrás", random: "espalhada",
+  monotonic: "monotônico", monotonicline: "linhas monotônicas", alignedrectilinear: "linhas alinhadas", concentric: "concêntrico",
+  "no ironing": "desligado", top: "todos os topos", topmost: "só o topo mais alto", solid: "todas as camadas cheias", "not apply": "não", "all top": "todos os topos",
+  grid: "grade", gyroid: "ondas (giroide)", honeycomb: "colmeia", "3dhoneycomb": "colmeia 3D", cubic: "cúbico", adaptivecubic: "cúbico adaptável", supportcubic: "cúbico de apoio",
+  line: "linhas", triangles: "triângulos", "tri-hexagon": "triângulos e hexágonos", lightning: "relâmpago", crosshatch: "hachura cruzada", "zig-zag": "zigue-zague",
+  "normal(auto)": "normal, automático", "tree(auto)": "árvore, automático", "normal(manual)": "normal, manual", "tree(manual)": "árvore, manual",
+  default: "padrão", snug: "justo", tree_slim: "árvore fina", tree_strong: "árvore forte", tree_hybrid: "árvore híbrida", tree_organic: "árvore orgânica",
+  auto_brim: "automática", brim_ears: "orelhas", outer_only: "por fora", inner_only: "por dentro", outer_and_inner: "por fora e por dentro", no_brim: "sem borda",
+}
+
+/** O valor como aparece na lista: lista de valores iguais vira um só, e liga/desliga vira palavra. */
+function valor(l: Linha, v: unknown) {
+  const um = Array.isArray(v) && v.every((x) => x === v[0]) ? v[0] : v
+  if (l.spec?.type === "bool") return String(um) === "1" ? "ligado" : "desligado"
+  return l.spec?.type === "enum" ? (NOMES[String(um)] ?? String(um)) : fmtVal(l.spec, um).replaceAll(".", ",")
+}
+
 function saveBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement("a")
@@ -130,15 +171,6 @@ function trackSpot(e: React.PointerEvent<HTMLElement>) {
   el.style.setProperty("--my", `${e.clientY - r.top}px`)
 }
 
-/** Barra de ações, presa embaixo do painel. */
-function Acoes({ children }: { children: ReactNode }) {
-  return (
-    <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-card px-4 py-3 sm:px-6 lg:px-7">
-      {children}
-    </div>
-  )
-}
-
 function Aviso({ children }: { children: ReactNode }) {
   return (
     <p className="mt-2 flex items-start gap-2.5 rounded-xl bg-warn-bg px-3.5 py-3 text-[15px] leading-snug text-warn">
@@ -148,12 +180,40 @@ function Aviso({ children }: { children: ReactNode }) {
   )
 }
 
-/** Ação secundária embaixo do botão principal. */
-function LinkAcao({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+/** Ação secundária. */
+function LinkAcao({ onClick, className, children }: { onClick: () => void; className?: string; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="min-h-11 rounded text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+    <button type="button" onClick={onClick} className={cn("min-h-11 rounded text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50", className)}>
       {children}
     </button>
+  )
+}
+
+/** A imagem da peça: a capa do projeto ou todas as placas dele. */
+function ImagemPeca({ imagens, className }: { imagens: string[]; className?: string }) {
+  const n = imagens.length
+  const mostra = n > 9 ? 8 : n
+  return (
+    <div
+      role="img"
+      aria-label={n > 1 ? `As ${n} placas do projeto` : "A peça do projeto"}
+      className={cn(
+        "grid min-h-0 gap-1.5 bg-[radial-gradient(circle_at_50%_45%,#4b4f58,#1b1c20_78%)] p-3 max-lg:pb-8",
+        n > 1 && (n < 5 ? "auto-cols-fr grid-flow-col lg:grid-flow-row lg:grid-cols-2" : "grid-cols-5 lg:grid-cols-3"),
+        className
+      )}
+    >
+      {n ? (
+        imagens.slice(0, mostra).map((src) => (
+          <span key={src} className={cn("relative min-h-0", n > 1 && "rounded-lg bg-white/10")}>
+            <img src={src} alt="" className="absolute inset-0 size-full object-contain" />
+          </span>
+        ))
+      ) : (
+        <Cube weight="duotone" className="size-16 place-self-center text-primary-ink" />
+      )}
+      {n > mostra && <span className="grid place-items-center rounded-lg bg-white/10 text-sm font-medium">+{n - mostra}</span>}
+    </div>
   )
 }
 
@@ -207,17 +267,18 @@ export default function App() {
   const [uso, setUso] = useState<UseId>("decorar")
   const [pecas, setPecas] = useState<Peca[] | null>(null)
   const [medindo, setMedindo] = useState(false)
+  const [iaNome, setIaNome] = useState(() => IAS.find((a) => a.nome === lerPrefs().ia)?.nome ?? IAS[0].nome)
+  const [copiado, setCopiado] = useState(false)
+  const [aMao, setAMao] = useState(false) // o navegador não deixou colar com um toque
   const [paste, setPaste] = useState("")
-  const [items, setItems] = useState<Change[]>([])
-  const [checked, setChecked] = useState<Record<number, boolean>>({})
+  const [linhas, setLinhas] = useState<Linha[] | null>(null) // null: a IA ainda não respondeu
+  const [fora, setFora] = useState<string[]>([]) // "chave: motivo" do que a IA pediu e não entrou
   const [applied, setApplied] = useState(false)
   const [applyError, setApplyError] = useState("")
   const [removeOv, setRemoveOv] = useState(false)
   const [downloaded, setDownloaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [ia, setIa] = useState(false)
-  const [fora, setFora] = useState<string[]>([]) // ajustes automáticos que a pessoa desmarcou
-  const [copied, setCopied] = useState(false)
 
   const worker = useRef<Worker | null>(null)
   const detalhesResumo = useRef<HTMLDetailsElement>(null)
@@ -225,7 +286,6 @@ export default function App() {
   const toolRef = useRef<HTMLElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const focusOnEnter = useRef(false)
-  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const reduce = useReducedMotion()
 
   // Duas telas: a home explica e a ferramenta fica em #ferramenta (o voltar do navegador volta à home)
@@ -252,6 +312,7 @@ export default function App() {
   function escolherMarca(v: string) {
     setMarca(v)
     guardarPref({ brand: v })
+    limparIa()
   }
 
   function escolherImpressora(v: string) {
@@ -303,20 +364,19 @@ export default function App() {
   // O exemplo é sempre da impressora dele: não faz sentido avisar para trocar.
   const impressora = (!isExample && minha) || lido?.printer || ""
   const auto = useMemo(() => (project && !medindo ? autoAdjust(project, uso, pecas, impressora) : { items: [], warnings: [], swap: "" }), [project, medindo, uso, pecas, impressora])
-  const ativos = useMemo(() => auto.items.filter((it) => !fora.includes(it.key)), [auto, fora])
-  // A IA parte do projeto já ajustado e recebe o que o Fatiô mediu, fez e avisou, para somar por cima.
-  const base = useMemo(() => (project ? applyChanges(project, ativos) : null), [project, ativos])
+  // A IA parte do projeto já ajustado e recebe o que o Fatiô mediu, fez, avisou e as regras dele, para somar por cima.
+  const base = useMemo(() => (project ? applyChanges(project, auto.items) : null), [project, auto])
+  const usoAtual = USES.find((u) => u.id === uso)!
   const summary = useMemo(
-    () => (ia && base ? buildSummary(base, { printer: impressora, brand: marca, use: USES.find((u) => u.id === uso)!.summary, notes: notas }, fileName, { pieces: pecas, applied: ativos, refused: auto.items.filter((it) => fora.includes(it.key)), warnings: auto.warnings }) : ""),
-    [ia, base, impressora, marca, uso, notas, fileName, pecas, ativos, auto, fora]
+    () => (ia && base ? buildSummary(base, { printer: impressora, brand: marca, use: usoAtual.summary, notes: notas.trim() }, fileName, { pieces: pecas, applied: auto.items, warnings: auto.warnings, rules: RULES }) : ""),
+    [ia, base, impressora, marca, usoAtual, notas, fileName, pecas, auto]
   )
-  const miniatura = useMemo(() => (project?.thumb ? URL.createObjectURL(project.thumb) : ""), [project])
-  useEffect(() => () => URL.revokeObjectURL(miniatura), [miniatura])
+  const imagens = useMemo(() => project?.thumbs.map((b) => URL.createObjectURL(b)) ?? [], [project])
+  useEffect(() => () => imagens.forEach((u) => URL.revokeObjectURL(u)), [imagens])
 
-  const selected = items.filter((it, i) => it.status === "change" && checked[i])
-  const conflictItems = selected.filter((it) => it.conflicts.length > 0)
-  const counts = { change: 0, same: 0, bad: 0 }
-  items.forEach((it) => counts[it.status]++)
+  const marcadas = linhas?.filter((l) => l.on) ?? []
+  const comAjusteProprio = marcadas.filter((l) => l.conflicts.length > 0)
+  const iaAtual = IAS.find((a) => a.nome === iaNome)!
 
   function abrirFerramenta() {
     if (location.hash === "#ferramenta") return
@@ -326,7 +386,7 @@ export default function App() {
   }
 
   // Voltar um passo por vez, na seta do app e no voltar do celular: cada passo é uma entrada no histórico, com o número dele.
-  // 0 início, 1 escolher o arquivo, 2 ajustes, 3 refinar com a IA, 4 conferir a resposta.
+  // 0 início, 1 escolher o arquivo, 2 sua peça, 3 sua IA, 4 conferir.
   const passo = tela === "home" ? 0 : !project ? 1 : !ia ? 2 : !applied ? 3 : 4
   const passoAtual = useRef(passo)
   passoAtual.current = passo
@@ -341,7 +401,7 @@ export default function App() {
     if (!n || !agora || n === agora) return
     if (n > agora) {
       // Avançar no navegador só vale até onde ainda há o que mostrar.
-      const podeIr = !project ? 1 : items.length ? 4 : 3
+      const podeIr = !project ? 1 : linhas ? 4 : 3
       if (n > podeIr) return history.go(agora - n)
     }
     focusOnEnter.current = true
@@ -379,32 +439,32 @@ export default function App() {
     if (top < 0 || top > window.innerHeight * 0.5) el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" })
   }
 
-  function trocarTela(paraIa: boolean) {
-    focusOnEnter.current = true
-    setIa(paraIa)
-    setDownloaded(false)
-    if (paraIa) track("refinar_com_ia")
-  }
-
   function limparIa() {
-    setItems([])
-    setChecked({})
+    setLinhas(null)
+    setFora([])
     setApplied(false)
     setApplyError("")
     setRemoveOv(false)
     setDownloaded(false)
+    setCopiado(false)
+    setAMao(false)
     setPaste("")
   }
 
-  function alternar(chave: string) {
-    setFora((f) => (f.includes(chave) ? f.filter((k) => k !== chave) : [...f, chave]))
-    limparIa()
+  function continuar() {
+    focusOnEnter.current = true
+    setIa(true)
+    track("refinar_com_ia")
+  }
+
+  function marcar(chave: string, on: boolean) {
+    setLinhas((ls) => ls?.map((l) => (l.key === chave ? { ...l, on } : l)) ?? null)
+    setDownloaded(false)
   }
 
   function escolherUso(u: UseId) {
     if (u === uso) return
     setUso(u)
-    setFora([])
     limparIa()
     track("uso_escolhido", { uso: u })
   }
@@ -418,7 +478,6 @@ export default function App() {
       setIsExample(example)
       limparIa()
       setIa(false)
-      setFora([])
       setNotas("")
       // O exemplo é um suporte de parede; o uso dele não pode sobrar para o arquivo da pessoa.
       setUso((u) => (example ? "forca" : isExample ? "decorar" : u))
@@ -460,51 +519,66 @@ export default function App() {
     await handleBuffer(await makeExample(), "projeto-exemplo.3mf", true)
   }
 
-  async function copySummary() {
+  async function copiarPedido() {
     try {
-      await navigator.clipboard.writeText(summary)
+      const copia = copiar(summary)
+      setCopiado(true)
       track("resumo_copiado")
-      setCopied(true)
-      clearTimeout(copiedTimer.current)
-      copiedTimer.current = setTimeout(() => setCopied(false), 2200)
+      track("clique_externo", { destino: iaAtual.destino })
+      await copia
     } catch {
+      setCopiado(false)
       if (detalhesResumo.current) detalhesResumo.current.open = true
       const ta = document.getElementById("summary") as HTMLTextAreaElement | null
       ta?.focus()
       ta?.select()
-      toast.info("Selecionei o texto. Copie por aqui.")
+      toast.info("Selecionei o pedido. Copie por aqui e cole na sua IA.")
     }
   }
 
-  function applyResponse() {
-    setApplyError("")
-    if (!base) return
+  async function colar() {
+    let texto = ""
     try {
-      const result = guardAi(evaluateChanges(base, extractJson(paste)), ativos, pecas)
-      setItems(result)
-      setChecked(Object.fromEntries(result.map((it, i) => [i, it.status === "change" && !it.risky])))
+      texto = await navigator.clipboard.readText()
+    } catch {
+      /* sem permissão: a pessoa cola no campo */
+    }
+    if (texto.trim()) return conferir(texto)
+    setAMao(true)
+    requestAnimationFrame(() => {
+      const campo = document.getElementById("paste")
+      campo?.focus({ preventScroll: true })
+      campo?.scrollIntoView({ block: "center" }) // o rodapé fixo cobriria o campo no celular pequeno
+    })
+  }
+
+  function conferir(texto: string) {
+    if (!project || !base) return
+    setApplyError("")
+    try {
+      const resposta = guardAi(evaluateChanges(base, extractJson(texto)), auto.items, pecas)
+      focusOnEnter.current = true
+      setLinhas(joinChanges(project, auto.items, resposta))
+      setFora(resposta.filter((r) => r.status === "bad").map((r) => `${r.spec?.label ?? (r.key || "Item")}: ${r.msg}`))
+      setRemoveOv(false)
       setApplied(true)
       setDownloaded(false)
-      const n = result.filter((it) => it.status === "change").length
-      track("resposta_conferida", { alteracoes: n })
+      track("resposta_conferida", { alteracoes: resposta.filter((r) => r.status === "change").length })
     } catch (e) {
       setApplyError((e as Error).message)
-      setApplied(false)
+      setAMao(true)
     }
   }
 
   async function download() {
-    // Na tela da IA, o que ela mudou entra por cima do automático.
-    const refinado = ia && selected.length > 0
-    const total = ativos.length + (refinado ? selected.length : 0)
-    if (!project || !base || !total) return
+    if (!project || !marcadas.length) return
     setBusy(true)
     try {
-      const blob = refinado ? await buildModified(base, selected, { removeOverrides: removeOv && conflictItems.length > 0 }) : await buildModified(project, ativos)
-      const name = fileName.replace(/\.3mf$/i, "") + "-ajustado.3mf"
-      saveBlob(blob, name)
+      const blob = await buildModified(project, marcadas, { removeOverrides: removeOv && comAjusteProprio.length > 0 })
+      saveBlob(blob, fileName.replace(/\.3mf$/i, "") + "-ajustado.3mf")
       setDownloaded(true)
-      track("3mf_baixado", { alteracoes: total, modo: refinado ? "ia" : "automatico" })
+      headingRef.current?.focus() // rola até "Arquivo baixado.", que diz o que fazer agora
+      track("3mf_baixado", { alteracoes: marcadas.length, modo: "ia" })
     } catch (e) {
       toast.error("Não consegui gerar o arquivo: " + (e as Error).message)
     } finally {
@@ -518,9 +592,14 @@ export default function App() {
       ? "Olhando a peça"
       : downloaded
         ? "Baixado: abra no Bambu Studio e clique em fatiar"
-        : ia
-          ? "Refinar com a sua IA"
-          : `Pronto: ${ativos.length} ${ativos.length === 1 ? "ajuste" : "ajustes"}`
+        : `Passo ${passo - 1} de 3`
+
+  const detalhes = [lido?.printer, lido?.nozzle && "bico " + lido.nozzle.replace(".", ","), [...new Set(lido?.types)].join(" e ")].filter(Boolean).join(" · ")
+  const etapas = [
+    ["Sua peça", passo > 2 ? [impressora, usoAtual.label.toLowerCase(), notas.trim()].filter(Boolean).join(" · ") : "Impressora e para que ela serve"],
+    ["Sua IA", passo > 3 ? (isExample ? "Resposta de exemplo" : `${iaNome} respondeu`) : "Mande o pedido e traga a resposta"],
+    ["Conferir", "Escolha o que fica e baixe"],
+  ]
 
   const panel = {
     initial: reduce ? { opacity: 0 } : { opacity: 0, y: 18, filter: "blur(6px)" },
@@ -620,7 +699,7 @@ export default function App() {
                   transition={{ duration: 0.7, delay: 0.45, ease: EASE }}
                   className="max-w-[44ch] text-lg leading-relaxed text-muted-foreground"
                 >
-                  Envie seu projeto do Bambu Studio. O Fatiô olha a peça e devolve o arquivo ajustado.
+                  Envie seu projeto do Bambu Studio. O Fatiô mede a peça, a sua IA completa e você baixa o arquivo ajustado.
                 </m.p>
                 <m.div
                   initial={{ opacity: 0, y: 12 }}
@@ -646,8 +725,8 @@ export default function App() {
                 >
                   {([
                     [FileArrowUp, "Envie o .3mf"],
-                    [MagicWand, "O Fatiô ajusta"],
-                    [DownloadSimple, "Baixe ajustado"],
+                    [ChatCircleText, "Consulte sua IA"],
+                    [DownloadSimple, "Escolha e baixe"],
                   ] as const).map(([Icone, texto], i) => (
                     <li key={texto} className="flex flex-col gap-2 rounded-xl border border-hairline bg-card/50 p-3 text-[13.5px] leading-snug text-muted-foreground sm:flex-row sm:items-center">
                       <span className="flex items-center gap-1.5 text-foreground">
@@ -676,7 +755,7 @@ export default function App() {
           </m.div>
           ) : (
           <m.div key="ferramenta" initial={{ opacity: 0, y: reduce ? 0 : 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: EASE }}>
-          {/* Ferramenta: envia o arquivo e já recebe pronto; refinar com IA é opcional */}
+          {/* Ferramenta: três passos com a peça à vista; os ajustes só aparecem depois da resposta da IA */}
           <main ref={toolRef} aria-label="Ferramenta" className="mx-auto flex h-dvh max-w-6xl flex-col px-3 pt-[84px] pb-3 sm:px-6 lg:pt-[92px] lg:pb-5">
             <p role="status" aria-live="polite" className="sr-only">
               {statusText}
@@ -693,7 +772,7 @@ export default function App() {
                   </span>
                   <span className="grid gap-1">
                     <span className="text-xl font-semibold tracking-tight">Escolher arquivo .3mf</span>
-                    <span className="text-muted-foreground">O Fatiô olha a peça e já devolve ajustada</span>
+                    <span className="text-muted-foreground">O Fatiô mede a peça e prepara o pedido para a sua IA</span>
                   </span>
                 </button>
                 {fileError && (
@@ -717,53 +796,48 @@ export default function App() {
               >
                 {/* Quem rola é esta caixa de dentro: se fosse a de fora, a borda acesa rolaria junto */}
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col max-lg:overflow-y-auto lg:flex-row">
-                {/* A peça e para que ela serve */}
-                <section aria-label="Sua peça" className={cn("grid shrink-0 content-start gap-4 p-4 max-[359px]:gap-2.5 max-[359px]:pb-2 sm:p-6 lg:w-[380px] lg:overflow-y-auto lg:border-r lg:border-hairline", ia && "max-lg:hidden")}>
-                  <div className="flex items-center gap-3.5 lg:grid lg:gap-4">
-                    <span className="relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-[radial-gradient(circle_at_50%_55%,#4b4f58,#1b1c20_78%)] lg:h-[clamp(130px,calc(46dvh-196px),300px)] lg:w-full">
-                      {miniatura ? <img src={miniatura} alt="" className="absolute inset-0 size-full object-contain" /> : <Cube weight="duotone" className="size-10 text-primary-ink lg:size-16" />}
-                    </span>
-                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                {/* A peça, sempre à vista, e em que passo a pessoa está */}
+                <section aria-label="Sua peça" className="flex shrink-0 flex-col lg:w-[400px] lg:border-r lg:border-hairline">
+                  <ImagemPeca
+                    imagens={imagens}
+                    className={cn("shrink-0 lg:h-auto lg:min-h-[140px] lg:flex-1 lg:p-5", passo === 3 ? "h-[clamp(110px,27dvh,250px)]" : "h-[clamp(92px,17dvh,170px)]")}
+                  />
+                  <div className="grid gap-4 p-6 pt-4 max-lg:hidden">
+                    <div className="flex items-center gap-2">
                       <span className="grid min-w-0 flex-1">
                         <span className="truncate font-medium" title={fileName}>{fileName}</span>
-                        <span className="text-sm text-muted-foreground">
-                          {[lido?.printer, lido?.nozzle && "bico " + lido.nozzle.replace(".", ","), [...new Set(lido?.types)].join(" e ")].filter(Boolean).join(" · ")}
-                        </span>
+                        <span className="truncate text-sm text-muted-foreground">{detalhes}</span>
                       </span>
-                      <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>
-                        Trocar
-                      </Button>
-                    </span>
-                  </div>
-                  {!ia && !isExample && (
-                    <Field className="gap-2">
-                      <Label htmlFor="fPrinter" className="text-base font-medium">Sua impressora</Label>
-                      <NativeSelect id="fPrinter" value={impressora} onChange={(e) => escolherImpressora(e.target.value)} className="h-11 w-full rounded-xl bg-background/60 text-base dark:bg-background/60">
-                        {[...new Set([lido?.printer ?? "", ...IMPRESSORAS])].map((n) => (
-                          <option key={n} value={n}>{n || "Escolha"}</option>
-                        ))}
-                      </NativeSelect>
-                    </Field>
-                  )}
-                  {!ia && (
-                    <fieldset>
-                      <legend className="mb-2.5 font-medium">Para que serve a peça?</legend>
-                      <div className="grid grid-cols-2 gap-2">
-                        {USES.map((u) => (
-                          <label
-                            key={u.id}
-                            className="flex min-h-11 cursor-pointer items-center rounded-xl border border-input px-3 py-2 text-[15px] leading-tight text-foreground/85 transition-colors hover:border-primary/60 has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
+                      {passo === 2 && <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>Trocar</Button>}
+                    </div>
+                    <ol className="grid gap-3">
+                      {etapas.map(([nome, texto], i) => (
+                        <li key={nome} aria-current={passo === i + 2 ? "step" : undefined} className="flex items-start gap-3">
+                          <span
+                            className={cn(
+                              "grid size-7 shrink-0 place-items-center rounded-full border text-sm font-semibold",
+                              passo === i + 2 ? "border-primary bg-primary text-primary-foreground" : passo > i + 2 ? "border-primary text-primary-ink" : "border-input text-muted-foreground"
+                            )}
                           >
-                            <input type="radio" name="uso" value={u.id} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
-                            {u.label}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  )}
-                  <ParceiroLateral className="w-full max-lg:hidden" />
+                            {passo > i + 2 ? <Check weight="bold" aria-label="Feito" /> : i + 1}
+                          </span>
+                          <span className="grid min-w-0">
+                            <span className={cn("font-medium", passo < i + 2 && "text-muted-foreground")}>{nome}</span>
+                            <span className="truncate text-sm text-muted-foreground" title={texto}>{texto}</span>
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
                 </section>
 
+                {/* A tarefa do passo. No celular, o painel sobe por cima da peça. */}
+                <div className="relative flex min-w-0 flex-1 flex-col bg-card max-lg:-mt-5 max-lg:rounded-t-3xl lg:min-h-0">
+                <div aria-hidden="true" className="flex gap-1.5 px-4 pt-4 sm:px-6 lg:hidden">
+                  {etapas.map(([nome], i) => (
+                    <span key={nome} className={cn("h-1 flex-1 rounded-full", passo >= i + 2 ? "bg-primary" : "bg-input")} />
+                  ))}
+                </div>
                 <AnimatePresence
                   mode="wait"
                   initial={false}
@@ -775,228 +849,234 @@ export default function App() {
                   }}
                 >
                   {!ia ? (
-                    <m.section key="pronto" aria-labelledby="s1" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className="flex-1 px-4 pb-4 sm:px-6 lg:overflow-y-auto lg:p-8">
-                        {medindo ? (
-                          <h2 id="s1" className="flex items-center gap-3 py-4 text-xl font-semibold tracking-tight">
-                            <CircleNotch weight="bold" className="size-6 animate-spin text-primary-ink" />
-                            Olhando a peça…
-                          </h2>
+                    <m.section key="peca" aria-labelledby="s1" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+                      <div className="grid flex-1 auto-rows-max content-start gap-4 px-4 pt-3 pb-4 sm:px-6 lg:gap-5 lg:overflow-y-auto lg:p-8 lg:pb-5">
+                        <h2 id="s1" ref={headingRef} tabIndex={-1} className={cn(TITULO, "max-lg:sr-only")}>Conte sobre a peça</h2>
+                        <div className="flex items-center gap-2 lg:hidden">
+                          <span className="grid min-w-0 flex-1">
+                            <span className="truncate font-medium">{fileName}</span>
+                            <span className="truncate text-sm text-muted-foreground">{detalhes}</span>
+                          </span>
+                          <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>Trocar</Button>
+                        </div>
+                        {!isExample && (
+                          <Field className="gap-2">
+                            <Label htmlFor="fPrinter" className="text-base font-medium">Sua impressora</Label>
+                            <NativeSelect id="fPrinter" value={impressora} onChange={(e) => escolherImpressora(e.target.value)} className={CAMPO}>
+                              {[...new Set([lido?.printer ?? "", ...IMPRESSORAS])].map((n) => (
+                                <option key={n} value={n}>{n || "Escolha"}</option>
+                              ))}
+                            </NativeSelect>
+                          </Field>
+                        )}
+                        <fieldset>
+                          <legend className="mb-2 font-medium">Para que serve a peça?</legend>
+                          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                            {USES.map((u) => (
+                              <label key={u.id} className={OPCAO}>
+                                <input type="radio" name="uso" value={u.id} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
+                                {u.label}
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field className="gap-2">
+                            <Label htmlFor="fNotes" className="text-base font-medium">O que você quer nessa peça?</Label>
+                            <Input id="fNotes" autoComplete="off" value={notas} onChange={(e) => { setNotas(e.target.value); if (linhas) limparIa() }} placeholder="Ex.: vai ficar no sol" className={CAMPO} />
+                          </Field>
+                          <Field className="gap-2">
+                            <Label htmlFor="fBrand" className="text-base font-medium">Marca do filamento</Label>
+                            <NativeSelect id="fBrand" value={marca} onChange={(e) => escolherMarca(e.target.value)} className={CAMPO}>
+                              {BRANDS.map((b) => (
+                                <option key={b}>{b}</option>
+                              ))}
+                            </NativeSelect>
+                          </Field>
+                        </div>
+                        <ParceiroLateral className="mt-1 max-w-[332px] max-lg:hidden" />
+                      </div>
+                      <div className={RODAPE}>
+                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={continuar}>
+                          Continuar
+                          <ArrowRight weight="bold" />
+                        </Button>
+                      </div>
+                    </m.section>
+                  ) : !applied || !linhas ? (
+                    <m.section key="ia" aria-labelledby="s2" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0 lg:overflow-y-auto">
+                      <div className="grid content-start gap-4 px-4 pt-3 pb-4 max-lg:flex-1 sm:px-6 lg:gap-5 lg:p-8 lg:pb-3">
+                        <div>
+                          <h2 id="s2" ref={headingRef} tabIndex={-1} className={TITULO}>Mande para a sua IA</h2>
+                          <p className="mt-1.5 text-muted-foreground lg:text-[17px]">
+                            {medindo ? "Medindo a peça para montar o pedido…" : isExample ? "Com o seu arquivo, você manda o pedido para a sua IA e traz a resposta. Aqui, ela já está pronta." : "Já medimos a peça e preparamos o pedido. Cole lá, copie a resposta e volte aqui."}
+                          </p>
+                        </div>
+                        {!isExample && (
+                          <fieldset>
+                            <legend className="sr-only">Qual IA você usa?</legend>
+                            <div className="grid grid-cols-3 gap-2">
+                              {IAS.map((a) => (
+                                <label key={a.nome} className={cn(OPCAO, "justify-center max-sm:px-1")}>
+                                  <input type="radio" name="ia" value={a.nome} checked={iaNome === a.nome} onChange={() => { setIaNome(a.nome); guardarPref({ ia: a.nome }) }} className="sr-only" />
+                                  {a.nome}
+                                </label>
+                              ))}
+                            </div>
+                          </fieldset>
+                        )}
+                        {applyError && (
+                          <Alert variant="destructive">
+                            <WarningOctagon weight="duotone" />
+                            <AlertTitle>Não consegui ler a resposta</AlertTitle>
+                            <AlertDescription>{applyError}</AlertDescription>
+                          </Alert>
+                        )}
+                        {aMao && (
+                          <Field className="gap-2">
+                            <Label htmlFor="paste" className="text-base font-medium">Cole aqui a resposta da sua IA</Label>
+                            <Textarea id="paste" value={paste} spellCheck={false} autoComplete="off" onChange={(e) => setPaste(e.target.value)} className="field-sizing-fixed h-28 resize-none lg:h-20 rounded-xl bg-background/60 text-base md:text-base lg:text-sm dark:bg-background/60" />
+                          </Field>
+                        )}
+                        {!isExample && !medindo && (
+                          <details ref={detalhesResumo} className="text-sm text-muted-foreground lg:order-last">
+                            <summary className="flex min-h-11 w-fit cursor-pointer items-center underline underline-offset-4 hover:text-foreground lg:min-h-0">Ver o pedido</summary>
+                            <textarea id="summary" readOnly value={summary} aria-label="Pedido para a IA" spellCheck={false} className="mt-1 block h-40 w-full resize-none rounded-xl border border-hairline-strong bg-background/70 p-3 font-mono text-[12.5px] leading-relaxed outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40" />
+                          </details>
+                        )}
+                      </div>
+                      {/* No computador, copiar fica logo abaixo das opções e colar no pé; no celular, os dois ficam no rodapé */}
+                      <div className="grid grid-cols-1 gap-2 max-lg:sticky max-lg:bottom-0 max-lg:z-10 max-lg:border-t max-lg:border-hairline max-lg:bg-card max-lg:px-4 max-lg:py-3 sm:max-lg:px-6 lg:flex lg:flex-1 lg:flex-col lg:justify-between lg:gap-4 lg:px-8 lg:pb-6">
+                        {isExample || medindo ? (
+                          <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={() => conferir(RESPOSTA_EXEMPLO)} disabled={medindo}>
+                            {medindo && <CircleNotch weight="bold" className="animate-spin" />}
+                            {medindo ? "Medindo a peça…" : "Ver a resposta de exemplo"}
+                          </Button>
                         ) : (
                           <>
-                            <h2 id="s1" ref={headingRef} tabIndex={-1} className="text-[26px] leading-tight font-semibold tracking-[-0.03em] outline-none lg:text-[34px]">
-                              {downloaded ? "Arquivo baixado." : !auto.items.length ? (auto.warnings.length || auto.swap ? "As configurações estão boas." : "Já está bem ajustado.") : ativos.length ? `Pronto. ${ativos.length === 1 ? "Fizemos 1 ajuste" : `Fizemos ${ativos.length} ajustes`}.` : "Nenhum ajuste marcado."}
-                            </h2>
-                            {/* De outra impressora: o aviso toma o lugar do "clique em fatiar", que aqui estaria errado */}
-                            {auto.swap ? <Aviso>{auto.swap}</Aviso> : (
-                            <p className="mt-1.5 text-muted-foreground lg:text-[17px]">
-                              {downloaded ? "Agora abra no Bambu Studio e clique em fatiar." : !auto.items.length ? (auto.warnings.length ? "Não mudamos nada, mas veja o aviso antes de imprimir." : "Não achamos nada para mudar. Pode usar o seu arquivo como está.") : ativos.length ? "Baixe, abra no Bambu Studio e clique em fatiar." : "Marque pelo menos um para baixar."}
-                            </p>
-                            )}
-                            <ul className="mt-3 divide-y divide-hairline">
-                              {auto.items.map((it) => {
-                                const ligado = !fora.includes(it.key)
-                                const suporte = it.key === "enable_support"
-                                return (
-                                  <li key={it.key}>
-                                    <label className="flex cursor-pointer items-start gap-3.5 py-3.5">
-                                      <Checkbox
-                                        checked={ligado}
-                                        onCheckedChange={() => alternar(it.key)}
-                                        aria-label={it.title}
-                                        className="mt-0.5 size-6 rounded-lg border-[1.5px] border-muted-foreground/70 data-[state=checked]:border-primary data-[state=checked]:bg-transparent data-[state=checked]:text-primary-ink dark:data-[state=checked]:bg-transparent"
-                                      />
-                                      <span className="grid min-w-0 flex-1 gap-0.5">
-                                        <span className={cn("font-medium", !ligado && "text-muted-foreground")}>{it.title}</span>
-                                        <span className={cn("text-[15px] leading-snug text-muted-foreground", !ligado && suporte && "text-warn")}>
-                                          {ligado ? it.reason : suporte ? "Desligado. A parte que fica no ar pode cair." : "Fica como estava no arquivo."}
-                                        </span>
-                                        {ligado && it.conflicts.length > 0 && <span className="text-sm text-warn">Não vale para: {it.conflicts.join(", ")}. Já tem ajuste próprio.</span>}
-                                      </span>
-                                      <span className="shrink-0 pt-0.5 text-right text-sm text-muted-foreground tabular-nums max-sm:hidden">
-                                        {suporte ? (
-                                          <span className={cn(ligado && "text-foreground")}>{ligado ? "ligado" : "desligado"}</span>
-                                        ) : /\d/.test(String(it.after)) ? (
-                                          <>
-                                            {fmtVal(it.spec, it.before).replaceAll(".", ",")}
-                                            {ligado && <> → <span className="text-foreground">{fmtVal(it.spec, it.after).replaceAll(".", ",")}</span></>}
-                                          </>
-                                        ) : null}
-                                      </span>
-                                    </label>
-                                  </li>
-                                )
-                              })}
-                            </ul>
-                            {auto.warnings.map((w) => <Aviso key={w}>{w}</Aviso>)}
+                            <Button size="lg" variant={copiado ? "outline" : "default"} className={cn("h-13 rounded-xl text-base max-[359px]:px-2 max-[359px]:text-[15px]", !copiado && "btn-hot")} asChild>
+                              <a href={iaAtual.href} target="_blank" rel="noopener noreferrer" onClick={copiarPedido}>
+                                {copiado ? <Check weight="bold" /> : <Copy weight="bold" />}
+                                {copiado ? "Copiado. Abrir de novo" : `Copiar pedido e abrir o ${iaNome}`}
+                              </a>
+                            </Button>
+                            <div className="grid items-center gap-3 lg:flex lg:rounded-xl lg:border lg:border-dashed lg:border-input lg:p-3 lg:pl-5">
+                              <span className="grid flex-1 max-lg:hidden">
+                                <span className="font-medium">Já tem a resposta?</span>
+                                <span className="text-sm text-muted-foreground">Copie lá e cole aqui.</span>
+                              </span>
+                              <Button
+                                size="lg"
+                                variant={copiado ? "default" : "outline"}
+                                className={cn("h-13 rounded-xl text-base lg:h-12 lg:px-6", copiado && "btn-hot")}
+                                onClick={() => (aMao && paste.trim() ? conferir(paste) : colar())}
+                              >
+                                <ClipboardText weight="bold" />
+                                {aMao && paste.trim() ? "Conferir resposta" : "Colar a resposta"}
+                              </Button>
+                            </div>
                           </>
                         )}
                       </div>
-                      {!medindo && (
-                        <div className="sticky bottom-0 z-10 grid gap-1 border-t border-hairline bg-card px-4 pt-3 pb-2 sm:px-6 lg:px-8 lg:pt-4">
-                          {isExample || !auto.items.length ? (
-                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={() => fileInput.current?.click()}>
-                              <UploadSimple weight="bold" />
-                              {isExample ? "Agora com o meu arquivo" : "Otimizar outro arquivo"}
-                            </Button>
-                          ) : (
-                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={download} disabled={busy || !ativos.length}>
-                              {busy ? <CircleNotch weight="bold" className="animate-spin" /> : downloaded ? <CheckCircle weight="bold" /> : <DownloadSimple weight="bold" />}
-                              {busy ? "Gerando…" : downloaded ? "Baixar de novo" : "Baixar arquivo ajustado"}
-                            </Button>
-                          )}
-                          <div className="flex flex-wrap justify-center gap-x-3 sm:gap-x-5">
-                            <LinkAcao onClick={() => trocarTela(true)}>Refinar com <span className="max-[359px]:hidden">a minha </span>IA</LinkAcao>
-                            {!isExample && auto.items.length > 0 && <LinkAcao onClick={() => fileInput.current?.click()}>Otimizar outro arquivo</LinkAcao>}
-                          </div>
-                        </div>
-                      )}
                     </m.section>
                   ) : (
-                    <m.section key="ia" aria-labelledby="s2" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className="grid flex-1 content-start gap-5 p-4 sm:p-6 lg:overflow-y-auto lg:p-8">
-                        <h2 id="s2" ref={headingRef} tabIndex={-1} className="text-[26px] leading-tight font-semibold tracking-[-0.03em] outline-none">
-                          {downloaded ? (auto.swap ? "Arquivo baixado." : "Arquivo baixado. Abra no Bambu Studio e clique em fatiar.") : applied ? "Confira o que a IA sugeriu" : "Refinar com a sua IA"}
+                    <m.section key="conferir" aria-labelledby="s3" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+                      <div className="flex-1 px-4 pt-3 pb-4 sm:px-6 lg:overflow-y-auto lg:p-8">
+                        <h2 id="s3" ref={headingRef} tabIndex={-1} className={TITULO}>
+                          {downloaded ? "Arquivo baixado." : linhas.length ? "Escolha o que fica" : "Já está bem ajustado."}
                         </h2>
-                        {!applied ? (
-                          <>
-                            <div className="grid gap-3 sm:grid-cols-2">
-                              <Field className="gap-2">
-                                <Label htmlFor="fBrand" className="font-normal text-muted-foreground">Marca do filamento</Label>
-                                <NativeSelect id="fBrand" value={marca} onChange={(e) => escolherMarca(e.target.value)} className="h-11 bg-background/60 max-lg:text-base dark:bg-background/60">
-                                  {BRANDS.map((b) => (
-                                    <option key={b}>{b}</option>
-                                  ))}
-                                </NativeSelect>
-                              </Field>
-                              <Field className="gap-2">
-                                <Label htmlFor="fNotes" className="font-normal text-muted-foreground">O que você quer melhorar?</Label>
-                                <Input id="fNotes" autoComplete="off" value={notas} onChange={(e) => setNotas(e.target.value)} placeholder="Ex.: vai ficar no sol" className="h-11 bg-background/60 md:text-base lg:text-sm dark:bg-background/60" />
-                              </Field>
-                            </div>
-                            <div className="grid gap-2.5">
-                              <p className="font-medium">1. Copie o resumo e cole na sua IA</p>
-                              <div className="flex flex-wrap gap-2">
-                                <Button size="lg" className={cn("h-12 rounded-xl max-sm:w-full", !paste.trim() && "btn-hot")} variant={paste.trim() ? "outline" : "default"} onClick={copySummary}>
-                                  {copied ? <Check weight="bold" /> : <Copy weight="bold" />}
-                                  {copied ? "Copiado" : "Copiar resumo"}
-                                </Button>
-                                {IAS.map((a) => (
-                                  <Button key={a.nome} size="lg" variant="outline" className="h-12 rounded-xl px-3.5 max-sm:flex-1" asChild>
-                                    <a href={a.href} target="_blank" rel="noopener noreferrer" onClick={() => track("clique_externo", { destino: a.destino })}>
-                                      {a.nome}
-                                      <ArrowUpRight />
-                                    </a>
-                                  </Button>
-                                ))}
-                              </div>
-                              <details ref={detalhesResumo} className="text-sm text-muted-foreground">
-                                <summary className="w-fit cursor-pointer py-1.5 hover:text-foreground">Ver o que é copiado</summary>
-                                <textarea id="summary" readOnly value={summary} aria-label="Resumo do projeto para a IA" spellCheck={false} className="mt-1 block h-40 w-full resize-none rounded-xl border border-hairline-strong bg-background/70 p-3 font-mono text-[12.5px] leading-relaxed outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40" />
-                              </details>
-                            </div>
-                            <div className="grid gap-2.5">
-                              <Label htmlFor="paste" className="text-base font-medium">2. Cole aqui a resposta dela</Label>
-                              <Textarea id="paste" value={paste} spellCheck={false} autoComplete="off" onChange={(e) => setPaste(e.target.value)} className="field-sizing-fixed h-28 resize-none bg-background/60 text-base md:text-base lg:text-sm dark:bg-background/60" />
-                              {applyError && (
-                                <Alert variant="destructive">
-                                  <WarningOctagon weight="duotone" />
-                                  <AlertTitle>Não consegui ler a resposta</AlertTitle>
-                                  <AlertDescription>{applyError} Copie a resposta inteira da IA e tente de novo.</AlertDescription>
-                                </Alert>
-                              )}
-                            </div>
-                          </>
-                        ) : (
-                          <div className="grid content-start gap-3">
-                            {auto.swap && <Aviso>{auto.swap}</Aviso>}
-                            <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
-                              <Badge className="tabular-nums">{counts.change + (counts.change === 1 ? " mudança nova" : " mudanças novas")}</Badge>
-                              {counts.same > 0 && <Badge variant="secondary" className="tabular-nums">{counts.same + (counts.same === 1 ? " já estava assim" : " já estavam assim")}</Badge>}
-                              {counts.bad > 0 && <Badge variant="destructive" className="tabular-nums">{counts.bad + (counts.bad === 1 ? " ignorada" : " ignoradas")}</Badge>}
-                            </div>
-                    <ul className="grid gap-2">
-                      {items.map((it, i) => (
-                        <m.li
-                          key={i}
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.45, delay: Math.min(i, 12) * 0.045, ease: EASE }}
-                        >
-                          <label
-                            htmlFor={"chk" + i}
-                            className={cn(
-                              "grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 rounded-xl border px-4 py-3 transition-[border-color,background-color,opacity] duration-200",
-                              it.status === "change" ? "border-hairline-strong bg-background/50 hover:border-primary/50" : "cursor-default border-hairline bg-transparent",
-                              it.status === "change" && !checked[i] && "opacity-60"
-                            )}
-                          >
-                            <Checkbox
-                              id={"chk" + i}
-                              className="mt-0.5"
-                              checked={!!checked[i]}
-                              disabled={it.status !== "change"}
-                              aria-label={"Aplicar " + (it.spec ? it.spec.label : it.key)}
-                              onCheckedChange={(v) => setChecked((c) => ({ ...c, [i]: v === true }))}
-                            />
-                            <span className="grid min-w-0 gap-1.5">
-                              <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                                <span className={cn("font-medium", !it.spec && "font-mono text-sm")} translate={it.spec ? undefined : "no"}>{it.spec ? it.spec.label : it.key}</span>
-                              </span>
-                              {it.status === "change" && (
-                                <span className="flex flex-wrap items-center gap-2 font-mono text-[13px] tabular-nums">
-                                  <span className="rounded-md bg-del-bg px-1.5 py-0.5 text-del line-through decoration-del/60">{fmtVal(it.spec, it.before)}</span>
-                                  <ArrowRight aria-label="para" className="size-3.5 text-muted-foreground" />
-                                  <span className="rounded-md bg-add-bg px-1.5 py-0.5 font-semibold text-add">{fmtVal(it.spec, it.after)}</span>
-                                </span>
-                              )}
-                              {it.status === "same" && <span className="font-mono text-[13px] text-muted-foreground tabular-nums">{fmtVal(it.spec, it.before)}</span>}
-                              {it.msg && <span className="text-[13px] text-destructive">{it.msg}</span>}
-                              {it.reason && <span className="max-w-[70ch] text-sm text-muted-foreground">{it.reason}</span>}
-                              {it.conflicts.length > 0 && (
-                                <span className="text-[13px] text-warn">Ajuste próprio em: {it.conflicts.join(", ")}. Nesses objetos o valor global é ignorado.</span>
-                              )}
-                            </span>
-                            <Badge variant={STATUS_VARIANT[it.status]}>{STATUS_LABEL[it.status]}</Badge>
-                          </label>
-                        </m.li>
-                      ))}
-                    </ul>
-
-                    {conflictItems.length > 0 && (
-                      <Field orientation="horizontal" className="rounded-xl border border-warn/30 bg-warn-bg p-3 text-warn">
-                        <Checkbox id="rmOv" checked={removeOv} onCheckedChange={(v) => setRemoveOv(v === true)} />
-                        <FieldContent>
-                          <FieldLabel htmlFor="rmOv">Remover os ajustes próprios dos objetos</FieldLabel>
-                          <FieldDescription className="text-inherit opacity-80">
-                            {[...new Set(conflictItems.flatMap((it) => it.conflicts.map((c) => `${c} (${it.spec?.label ?? it.key})`)))].join(", ")}
-                          </FieldDescription>
-                        </FieldContent>
-                      </Field>
-                    )}
-                          </div>
+                        <p className="mt-1.5 text-muted-foreground lg:text-[17px]">
+                          {downloaded
+                            ? auto.swap ? "Antes de imprimir, siga o aviso abaixo." : "Agora abra no Bambu Studio e clique em fatiar."
+                            : linhas.length
+                              ? `Fatiô e ${isExample ? "a IA do exemplo" : "sua IA"} sugeriram ${linhas.length === 1 ? "1 mudança" : `${linhas.length} mudanças`}.`
+                              : "Nem o Fatiô nem a sua IA acharam algo para mudar. Pode usar o seu arquivo como está."}
+                        </p>
+                        {auto.swap && <Aviso>{auto.swap}</Aviso>}
+                        {auto.warnings.map((w) => <Aviso key={w}>{w}</Aviso>)}
+                        <ul className="mt-2 divide-y divide-hairline">
+                          {linhas.map((l) => {
+                            const semSuporte = !l.on && l.from === "fatio" && l.key === "enable_support"
+                            // Nas do Fatiô o título já explica a escolha; o nome interno (gyroid) só confundiria.
+                            const mostraValor = l.from === "ia" || l.spec?.type === "bool" || /\d/.test(String(l.after))
+                            const mudou = l.spec?.type === "bool" ? (
+                              valor(l, l.on ? l.after : l.before)
+                            ) : (
+                              <>{valor(l, l.before)}{l.on && <> → <span className="text-foreground">{valor(l, l.after)}</span></>}</>
+                            )
+                            const origem = l.from === "ia" ? (isExample ? "IA" : "Sua IA") : "Fatiô"
+                            return (
+                              <li key={l.key}>
+                                <label className="flex cursor-pointer items-start gap-3.5 py-3.5">
+                                  <Checkbox
+                                    checked={l.on}
+                                    onCheckedChange={(v) => marcar(l.key, v === true)}
+                                    aria-label={l.title}
+                                    className="mt-0.5 size-6 rounded-lg border-[1.5px] border-muted-foreground/70 data-[state=checked]:border-primary data-[state=checked]:bg-transparent data-[state=checked]:text-primary-ink dark:data-[state=checked]:bg-transparent"
+                                  />
+                                  <span className="grid min-w-0 flex-1 gap-0.5">
+                                    <span className="flex flex-wrap items-center gap-x-2">
+                                      <span className={cn("font-medium", !l.on && "text-muted-foreground")}>{l.title}</span>
+                                      <span className={cn("rounded-md px-1.5 py-0.5 text-xs font-medium max-sm:hidden", l.from === "ia" ? "bg-primary/15 text-primary-ink" : "bg-white/10 text-foreground/80")}>{origem}</span>
+                                    </span>
+                                    <span className="text-sm text-muted-foreground tabular-nums sm:hidden">
+                                      <span className={cn(l.from === "ia" && "text-primary-ink")}>{origem}</span>
+                                      {mostraValor && <> · {mudou}</>}
+                                    </span>
+                                    <span className={cn("text-[15px] leading-snug text-muted-foreground", semSuporte && "text-warn")}>
+                                      {l.on ? l.reason : semSuporte ? "Desligado. A parte que fica no ar pode cair." : "Fica como estava no arquivo."}
+                                    </span>
+                                    {l.msg && <span className="text-sm text-warn">{l.msg}</span>}
+                                    {l.on && l.conflicts.length > 0 && !removeOv && <span className="text-sm text-warn">Não vale para: {l.conflicts.join(", ")}. Já tem ajuste próprio.</span>}
+                                  </span>
+                                  {mostraValor && <span className="max-w-[40%] shrink-0 pt-0.5 text-right text-sm text-muted-foreground tabular-nums max-sm:hidden">{mudou}</span>}
+                                </label>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                        {comAjusteProprio.length > 0 && (
+                          <Field orientation="horizontal" className="mt-2 rounded-xl border border-warn/30 bg-warn-bg p-3 text-warn">
+                            <Checkbox id="rmOv" className="mt-0.5 size-5 border-warn" checked={removeOv} onCheckedChange={(v) => { setRemoveOv(v === true); setDownloaded(false) }} />
+                            <FieldContent>
+                              <FieldLabel htmlFor="rmOv">Remover os ajustes próprios dos objetos</FieldLabel>
+                              <FieldDescription className="text-inherit opacity-80">
+                                {[...new Set(comAjusteProprio.flatMap((l) => l.conflicts.map((c) => `${c} (${l.title})`)))].join(", ")}
+                              </FieldDescription>
+                            </FieldContent>
+                          </Field>
+                        )}
+                        {fora.length > 0 && (
+                          <details className="mt-2 text-sm text-muted-foreground">
+                            <summary className="flex min-h-11 w-fit cursor-pointer items-center underline underline-offset-4 hover:text-foreground">
+                              {fora.length === 1 ? "1 sugestão da IA não entrou" : `${fora.length} sugestões da IA não entraram`}
+                            </summary>
+                            <ul className="grid gap-1.5 pb-2">
+                              {fora.map((t, i) => <li key={i}>{t}</li>)}
+                            </ul>
+                          </details>
                         )}
                       </div>
-                      <Acoes>
-                        <Button variant="ghost" className="h-11 text-muted-foreground hover:text-foreground" onClick={() => (applied ? (setApplied(false), setDownloaded(false)) : trocarTela(false))}>
-                          <ArrowLeft />
-                          Voltar
-                        </Button>
-                        {applied && !isExample && <LinkAcao onClick={() => fileInput.current?.click()}>Otimizar outro arquivo</LinkAcao>}
-                        {!applied ? (
-                          <Button size="lg" className={cn("h-12 rounded-xl px-5 max-sm:flex-1", paste.trim() && "btn-hot")} onClick={applyResponse} disabled={!paste.trim()}>
-                            Conferir resposta
+                      <div className={RODAPE}>
+                        {isExample || !linhas.length ? (
+                          <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={() => fileInput.current?.click()}>
+                            <UploadSimple weight="bold" />
+                            {isExample ? "Agora com o meu arquivo" : "Otimizar outro arquivo"}
                           </Button>
                         ) : (
-                          <Button size="lg" className="btn-hot h-12 rounded-xl px-5 max-sm:w-full" onClick={isExample ? () => fileInput.current?.click() : download} disabled={!isExample && (busy || (!selected.length && !ativos.length))}>
-                            {busy ? <CircleNotch weight="bold" className="animate-spin" /> : isExample ? <UploadSimple weight="bold" /> : <DownloadSimple weight="bold" />}
-                            {busy ? "Gerando…" : isExample ? "Agora com o meu arquivo" : "Baixar arquivo ajustado"}
-                          </Button>
+                          <>
+                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={download} disabled={busy || !marcadas.length}>
+                              {busy ? <CircleNotch weight="bold" className="animate-spin" /> : <DownloadSimple weight="bold" />}
+                              {busy ? "Gerando…" : !marcadas.length ? "Marque pelo menos uma" : downloaded ? "Baixar de novo" : marcadas.length === 1 ? "Baixar com 1 mudança" : `Baixar com ${marcadas.length} mudanças`}
+                            </Button>
+                            <LinkAcao className="mx-auto -mb-1.5 block" onClick={() => fileInput.current?.click()}>Otimizar outro arquivo</LinkAcao>
+                          </>
                         )}
-                      </Acoes>
+                      </div>
                     </m.section>
                   )}
                 </AnimatePresence>
+                </div>
                 </div>
               </div>
             )}

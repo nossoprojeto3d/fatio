@@ -7,11 +7,11 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 const QA: [string, string][] = [
   [
     "Como o Fatiô decide os ajustes?",
-    "Ele mede a peça na posição em que ela está na mesa: o que fica no ar, quanto ela apoia, a altura e as curvas. Junta isso com o uso que você escolheu e muda só o que precisa. O que já está bom fica como está.",
+    "Ele mede a peça na posição em que ela está na mesa: o que fica no ar, quanto ela apoia, a altura e as curvas. Junta isso com o uso que você escolheu e monta um pedido para a sua IA, que completa com o que ela sabe do filamento e da impressora. No fim você vê tudo numa lista e escolhe o que fica.",
   ],
   [
     "O resultado é garantido?",
-    "Não. O Fatiô cuida das configurações, mas não vira a peça, não conserta modelo com defeito e não conhece o estado da sua impressora. Olhe a prévia no Bambu Studio antes de imprimir.",
+    "Não. O Fatiô cuida das configurações, mas não vira a peça, não conserta modelo com defeito e não conhece o estado da sua impressora. A IA também pode errar: o app recusa valores fora do limite seguro, mas olhe a prévia no Bambu Studio antes de imprimir.",
   ],
   [
     "O que faço com o arquivo baixado?",
@@ -19,11 +19,11 @@ const QA: [string, string][] = [
   ],
   [
     "Meu arquivo vai para algum servidor?",
-    "Não. Ele é lido e ajustado dentro do seu navegador. Se você quiser refinar com a sua IA, só um texto com as medidas e as configurações sai daqui, e é você quem copia e cola.",
+    "Não. Ele é lido e ajustado dentro do seu navegador. Só um texto com o nome do arquivo, as medidas e as configurações vai para a sua IA, e é você quem copia e cola.",
   ],
   [
     "Tem custo?",
-    "Não. O Fatiô não cobra nada. Para refinar, você usa a conta que já tem no Claude, no ChatGPT ou no Gemini.",
+    "Não. O Fatiô não cobra nada. Você usa a sua conta do Claude, do ChatGPT ou do Gemini, e a versão sem custo deles já serve.",
   ],
   [
     "O 3MF não abriu ou faltou configuração.",

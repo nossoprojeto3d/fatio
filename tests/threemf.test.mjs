@@ -187,7 +187,7 @@ test("chave repetida: vale a primeira", async () => {
 test("resumo diz a mesa em uso e só chama de por filamento o que é", async () => {
   const s = buildSummary(await projeto({ curr_bed_type: "Textured PEI Plate", outer_wall_speed: ["200"] }), form, "x.3mf")
   assert.match(s, /Mesa em uso: Textured PEI Plate/)
-  assert.match(s, /outer_wall_speed = 200\n/)
+  assert.match(s, /outer_wall_speed = 200 \|/)
   assert.match(s, /nozzle_temperature = \[220, 220, 220, 220\] \(por filamento\)/)
 })
 
@@ -220,4 +220,10 @@ test("tira do arquivo o fatiamento antigo", async () => {
   assert.equal(out.objects[0].name, "Suporte de celular")
   const si = out.zip.entries.find((e) => e.name === "Metadata/slice_info.config")
   assert.ok(si && si.usize < 60)
+})
+
+test("colar o próprio pedido não vale como resposta", async () => {
+  const s = buildSummary(await openProject(await makeExample()), form, "x.3mf")
+  assert.throws(() => extractJson(s), /é o pedido, não a resposta/)
+  assert.ok(extractJson(s + '\n```json\n{"alteracoes":[]}\n```'))
 })

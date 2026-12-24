@@ -128,7 +128,7 @@ def('initial_layer_print_height', 'Altura da primeira camada', 'Qualidade', 'num
 def('wall_generator', 'Gerador de paredes', 'Qualidade', 'enum', { list: ['classic', 'arachne'] });
 def('seam_position', 'Posição da costura', 'Qualidade', 'enum', { list: ['nearest', 'aligned', 'back', 'random'] });
 def('top_surface_pattern', 'Padrão da superfície superior', 'Qualidade', 'enum', { list: ['monotonic', 'monotonicline', 'alignedrectilinear', 'concentric', 'hilbertcurve', 'archimedeanchords', 'octagramspiral'] });
-def('ironing_type', 'Passar ferro (ironing)', 'Qualidade', 'enum', { list: ['no ironing', 'top', 'topmost', 'solid'] });
+def('ironing_type', 'Topo alisado (ironing)', 'Qualidade', 'enum', { list: ['no ironing', 'top', 'topmost', 'solid'] });
 def('elefant_foot_compensation', 'Compensação de pé de elefante', 'Qualidade', 'num', { min: 0, max: 2, unit: ' mm' });
 def('detect_thin_wall', 'Detectar paredes finas', 'Qualidade', 'bool');
 def('wall_loops', 'Quantidade de paredes', 'Resistência', 'int', { min: 1, max: 12 });
@@ -144,8 +144,8 @@ def('support_style', 'Estilo do suporte', 'Suporte', 'enum', { list: ['default',
 def('support_threshold_angle', 'Ângulo de suporte', 'Suporte', 'int', { min: 0, max: 90, unit: '°' });
 def('support_on_build_plate_only', 'Suporte só a partir da mesa', 'Suporte', 'bool');
 def('support_top_z_distance', 'Distância vertical do suporte', 'Suporte', 'num', { min: 0, max: 1, unit: ' mm' });
-def('brim_type', 'Tipo de brim', 'Aderência', 'enum', { list: ['auto_brim', 'brim_ears', 'outer_only', 'inner_only', 'outer_and_inner', 'no_brim'] });
-def('brim_width', 'Largura do brim', 'Aderência', 'num', { min: 0, max: 30, unit: ' mm' });
+def('brim_type', 'Tipo de borda na base', 'Aderência', 'enum', { list: ['auto_brim', 'brim_ears', 'outer_only', 'inner_only', 'outer_and_inner', 'no_brim'] });
+def('brim_width', 'Largura da borda na base', 'Aderência', 'num', { min: 0, max: 30, unit: ' mm' });
 def('skirt_loops', 'Voltas da saia', 'Aderência', 'int', { min: 0, max: 10 });
 ['initial_layer_speed:Velocidade da primeira camada', 'outer_wall_speed:Velocidade da parede externa', 'inner_wall_speed:Velocidade das paredes internas',
  'sparse_infill_speed:Velocidade do preenchimento', 'internal_solid_infill_speed:Velocidade do preenchimento sólido', 'top_surface_speed:Velocidade da superfície superior',
@@ -309,11 +309,15 @@ async function openProject(buf) {
   const perLayer = findEntry(zip, 'Metadata/custom_gcode_per_layer.xml');
   const fixedLayers = zip.entries.some(e => /^Metadata\/(layer_heights_profile|layer_config_ranges)/.test(e.name))
     || !!perLayer && /<layer\b/.test(dec.decode(await readEntry(zip, perLayer)));
-  const thumbE = findEntry(zip, 'Metadata/plate_1.png');
-  const thumb = thumbE ? new Blob([await readEntry(zip, thumbE)], { type: 'image/png' }) : null;
+  const objects = parseObjects(modelXml);
+  const png = async e => new Blob([await readEntry(zip, e)], { type: 'image/png' });
+  const plateNo = e => Number((e.name.match(/^Metadata\/plate_(\d+)\.png$/) || [])[1]);
+  const plateImgs = zip.entries.filter(plateNo).sort((a, b) => plateNo(a) - plateNo(b));
+  // Peça em partes: a capa do projeto, quando existe, é a única imagem dela montada. Sem capa, vão todas as placas.
+  const cover = (plateImgs.length > 1 || objects.length > 1) && findEntry(zip, 'Auxiliaries/.thumbnails/thumbnail_middle.png');
+  const thumbs = await Promise.all((cover ? [cover] : plateImgs).map(png));
   return {
-    zip, cfg, modelXml, app, fixedLayers, thumb,
-    objects: parseObjects(modelXml),
+    zip, cfg, modelXml, app, fixedLayers, thumbs, objects,
     plates: (modelXml.match(/<plate>/g) || []).length,
     sliced: zip.entries.some(e => /^Metadata\/plate_\d+\.gcode$/.test(e.name))
   };
@@ -331,10 +335,22 @@ function detect(p) {
 }
 
 /* ---------- Resumo para a IA ---------- */
-/** found: o que o Fatiô descobriu sozinho ({ pieces, applied, refused, warnings }), para a IA somar em vez de recomeçar. */
+const ASK = 'Preciso ajustar as configurações de um projeto do Bambu Studio antes de fatiar.';
+/** O que o app aceita em cada chave deste projeto, para a IA não sugerir algo que seria recusado. */
+function allowed(p, k) {
+  const spec = S[k], v = asList(p.cfg[k]);
+  if (p.fixedLayers && /^(initial_)?layer_(print_)?height$/.test(k)) return 'não mudar';
+  if (spec.type === 'bool') return '0 ou 1';
+  if (spec.type === 'enum') return 'opções: ' + spec.list.join(', ');
+  const each = v.map((_, i) => {
+    try { const { min, max } = limitsFor(p.cfg, spec, i, v.length); return min + ' a ' + max; } catch (_) { return 'não mudar'; }
+  });
+  return each.every(x => x === each[0]) ? each[0] : each.join('; ');
+}
+/** found: o que o Fatiô descobriu sozinho ({ pieces, applied, warnings, rules }), para a IA somar em vez de recomeçar. */
 function buildSummary(p, f, fileName, found) {
   const d = detect(p), L = [];
-  L.push('Preciso ajustar as configurações de um projeto do Bambu Studio antes de fatiar.');
+  L.push(ASK);
   L.push('');
   // Vale a impressora do arquivo, a não ser que a pessoa tenha escolhido outra na tela.
   L.push('Impressora: ' + (f.printer || d.printer || 'não informada') + ' | bico ' + (d.nozzle || '?') + ' mm');
@@ -366,30 +382,29 @@ function buildSummary(p, f, fileName, found) {
       for (const r of found.applied) L.push('- ' + r.key + ': ' + fmtVal(r.spec, r.before) + ' -> ' + fmtVal(r.spec, r.after) + ' (' + r.reason + ')');
       L.push('');
     }
-    if (found.refused.length) {
-      L.push('A pessoa não quis estes ajustes, não sugira de novo: ' + found.refused.map(r => r.key).join(', '));
-      L.push('');
-    }
+    L.push('Regras que o Fatiô segue sozinho:');
+    for (const r of found.rules) L.push('- ' + r);
+    L.push('');
     if (found.warnings.length) {
       L.push('Avisos do Fatiô:');
       for (const w of found.warnings) L.push('- ' + w);
       L.push('');
     }
   }
-  L.push('Configurações atuais (chave = valor):');
+  L.push('Configurações atuais (chave = valor | o que o app aceita neste projeto; fora disso ele recusa):');
   for (const g of GROUPS) {
     const keys = Object.keys(S).filter(k => S[k].group === g && k in p.cfg);
     if (!keys.length) continue;
     L.push('# ' + g);
     for (const k of keys) {
       const v = p.cfg[k];
-      L.push(k + ' = ' + (!Array.isArray(v) ? v : FILAMENT_KEYS.has(k) ? '[' + v.join(', ') + '] (por filamento)' : v.length > 1 ? '[' + v.join(', ') + '] (por bico)' : v[0]));
+      L.push(k + ' = ' + (!Array.isArray(v) ? v : FILAMENT_KEYS.has(k) ? '[' + v.join(', ') + '] (por filamento)' : v.length > 1 ? '[' + v.join(', ') + '] (por bico)' : v[0]) + ' | ' + allowed(p, k));
     }
   }
   L.push('');
-  L.push('O que fazer: some o seu conhecimento ao que o Fatiô já fez. Mantenha os ajustes dele e só mude um deles se tiver motivo forte, explicado no "motivo".');
+  L.push('O que fazer: some o seu conhecimento ao que o Fatiô já fez. Mantenha os ajustes dele e só mude um deles se tiver motivo forte, explicado no "motivo". A pessoa vai ver as suas sugestões e as dele numa lista só e escolher o que fica.');
   L.push('Olhe principalmente o que ele não cobre: temperatura do bico e da mesa, ventoinha, velocidades, vazão, costura e detalhes do suporte.');
-  L.push('Antes de responder, pesquise na internet a recomendação atual do fabricante para este filamento e da Bambu Lab para esta impressora. No "motivo", diga de onde veio o número. Se não conseguir pesquisar ou não achar, diga isso e seja conservador.');
+  L.push('Antes de responder, pesquise na internet a recomendação atual do fabricante para este filamento e da Bambu Lab para esta impressora. No "motivo", escreva uma frase curta, em português simples, para quem está começando, e diga de onde veio o número. Se não conseguir pesquisar ou não achar, diga isso e seja conservador.');
   if (p.fixedLayers) L.push('Não mude layer_height nem initial_layer_print_height: o projeto tem pausa, troca de cor ou camada própria presa à altura atual.');
   L.push('Responda SOMENTE com um bloco de código JSON neste formato:');
   L.push('{"resumo":"uma frase","alteracoes":[{"chave":"layer_height","valor":"0.16","motivo":"explicação curta"}]}');
@@ -404,6 +419,7 @@ function extractJson(text) {
   const t = String(text || '').trim();
   if (!t) throw new Error('Cole a resposta da IA primeiro.');
   const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (t.startsWith(ASK) && !fence) throw new Error('Este texto é o pedido, não a resposta. Cole o pedido na sua IA, copie o que ela responder e volte aqui.');
   const s = fence ? fence[1].trim() : t;
   try { return JSON.parse(s); } catch (_) { /* tenta recortar */ }
   const a = s.indexOf('{'), b = s.lastIndexOf('}');

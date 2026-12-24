@@ -2,15 +2,16 @@
 
 Versão 1.0 · Nosso Projeto 3D
 
-App web que ajusta o projeto do Bambu Studio sozinho. Você envia o `.3mf`, diz para que serve a peça e baixa o arquivo pronto para fatiar. Sem custo, sem chave de API e sem cadastro. O arquivo é processado no navegador e não é enviado para nenhum servidor.
+App web que ajusta o projeto do Bambu Studio. Você envia o `.3mf`, consulta a sua própria IA com o pedido que o app monta, escolhe o que fica e baixa o arquivo ajustado. Sem custo, sem chave de API e sem cadastro. O arquivo é processado no navegador e não é enviado para nenhum servidor.
 
 ## Como funciona
 
 1. **Arquivo:** o app lê o `.3mf` e mede cada peça na posição em que está na mesa: altura, apoio, partes no ar e curvas.
-2. **Ajustes:** com essas medidas e o uso (decorar, dia a dia, aguentar força ou vender), ele muda só o que precisa e explica cada mudança.
-3. **Baixar:** sai o `-ajustado.3mf`. É só abrir no Bambu Studio e fatiar.
+2. **Sua peça:** você confere a impressora e diz para que ela serve (decorar, dia a dia, aguentar força ou vender) e o que quer nela.
+3. **Sua IA:** um toque copia o pedido (medidas, ajustes do Fatiô, regras dele e limites de cada configuração) e abre o Claude, o ChatGPT ou o Gemini. Outro toque cola a resposta.
+4. **Conferir:** uma lista só, com o que veio do Fatiô e da IA. Você marca o que fica e baixa o `-ajustado.3mf`.
 
-Quem quiser vai além em "Refinar com a minha IA": copia um resumo com o que o Fatiô mediu e ajustou, cola no Claude, ChatGPT ou Gemini e traz a resposta de volta, com a própria conta.
+As mudanças só aparecem depois da resposta da IA: quem vê uma edição pronta acha que acabou e pula essa parte.
 
 Só entram configurações conhecidas e dentro de faixas seguras para aquele projeto (cerca de 55 chaves): a temperatura segue a faixa do filamento e a altura de camada segue o bico, lidas do próprio arquivo. O app não vira a peça nem conserta modelo com defeito: nesses casos, avisa.
 
@@ -49,7 +50,7 @@ Segredos de verdade (senhas, chaves privadas), se um dia existirem, não vão no
 
 Com ID configurado, aparece um aviso de cookies e os scripts só carregam depois do "Aceitar". Quem usa "Não rastrear" no navegador não é medido e não vê o aviso.
 
-Eventos enviados: `arquivo_lido`, `resumo_copiado`, `resposta_conferida`, `uso_escolhido`, `refinar_com_ia`, `3mf_baixado` (com `modo`: automatico ou ia), `clique_instagram` (mesmo nome dos outros sites) e `clique_externo` (links das IAs). Nunca vão para a medição o arquivo, o nome dele, o resumo ou a resposta da IA.
+Eventos enviados: `arquivo_lido`, `resumo_copiado`, `resposta_conferida`, `uso_escolhido`, `refinar_com_ia`, `3mf_baixado` (com `modo`: ia), `clique_instagram` (mesmo nome dos outros sites) e `clique_externo` (links das IAs). Nunca vão para a medição o arquivo, o nome dele, o resumo ou a resposta da IA.
 
 ## Publicar (GitHub Pages)
 

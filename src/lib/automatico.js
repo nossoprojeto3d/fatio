@@ -10,6 +10,19 @@ const USES = [
   { id: 'vender', label: 'Vender', summary: 'Para vender, acabamento caprichado' },
 ];
 
+/** As regras de autoAdjust em texto, para a IA. Mudou um número lá, mude aqui. */
+const RULES = [
+  'Suporte: liga quando a peça tem parte no ar passando de 30° sem apoio.',
+  'Borda na base: 5 mm, por fora, quando a peça é alta e apoia pouco.',
+  'Primeira camada: no máximo 30 mm/s quando a base é pequena (menos de 5 cm²).',
+  'Altura de camada: 40% do bico em peça com curvas, para decorar ou vender.',
+  'Paredes, no mínimo: 2 para decorar, 3 para o dia a dia ou vender, 4 para aguentar força.',
+  'Preenchimento: 15% para decorar, pelo menos 15% no dia a dia e 25% para força; padrão gyroid no dia a dia e na força.',
+  'Topo: pelo menos 0,8 mm de espessura. Topo liso (ironing) só em peça de PLA para vender com topo plano grande.',
+  'Temperatura do bico: volta para a faixa do filamento quando está fora.',
+  'Ele só melhora: não diminui parede nem desliga suporte. Não vira a peça, só avisa.',
+];
+
 const list = v => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
 const num = v => parseFloat(list(v)[0]);
 const PLATES = { 'Cool Plate': 'cool_plate_temp', 'Engineering Plate': 'eng_plate_temp', 'High Temp Plate': 'hot_plate_temp', 'Textured PEI Plate': 'textured_plate_temp', 'Supertack Plate': 'supertack_plate_temp' };
@@ -100,4 +113,20 @@ function guardAi(changes, applied, pieces) {
   });
 }
 
-export { autoAdjust, guardAi, USES };
+/** Uma lista só, com o que veio do Fatiô e o que veio da IA. Uma linha por chave; before é sempre o valor do arquivo.
+ *  ai é a resposta avaliada sobre o projeto com todos os ajustes de auto, já passada por guardAi. */
+function joinChanges(p, auto, ai) {
+  const rows = auto.map(a => ({ ...a, from: 'fatio', on: true }));
+  for (const r of ai) {
+    if (r.status !== 'change') continue;
+    const i = rows.findIndex(x => x.key === r.key);
+    if (i < 0) { rows.push({ ...r, title: r.spec.label, from: 'ia', on: !r.risky }); continue; }
+    // Discordou do Fatiô: vale a da IA, menos quando ela tira uma proteção ou só quer deixar como estava.
+    if (r.risky) rows[i] = { ...rows[i], msg: 'Sua IA sugeriu tirar. ' + r.msg };
+    else if (JSON.stringify(r.after) === JSON.stringify(p.cfg[r.key])) rows[i] = { ...rows[i], on: false, msg: 'Sua IA prefere deixar como estava. ' + r.reason };
+    else rows[i] = { ...r, title: rows[i].title, before: p.cfg[r.key], from: 'ia', on: true };
+  }
+  return rows;
+}
+
+export { autoAdjust, guardAi, joinChanges, USES, RULES };

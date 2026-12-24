@@ -20,15 +20,16 @@ export type Project = {
   plates: number
   sliced: boolean
   fixedLayers: boolean
-  thumb: Blob | null
+  /** A capa do projeto (peça montada) ou uma imagem por placa. */
+  thumbs: Blob[]
 }
 export function openProject(buf: ArrayBuffer | Uint8Array): Promise<Project>
 export function detect(p: Project): { printer: string; nozzle: string; types: string[]; names: string[]; colours: string[] }
 export type Achados = {
   pieces: { id: string; altura: number; base: number; suporte: number; topoPlano: number; curvo: number }[] | null
   applied: Change[]
-  refused: Change[]
   warnings: string[]
+  rules: string[]
 }
 export function buildSummary(p: Project, f: Pedido, fileName: string, found?: Achados): string
 export function extractJson(text: string): unknown

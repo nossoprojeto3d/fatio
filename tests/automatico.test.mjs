@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { openProject, makeExample, buildModified, applyChanges, evaluateChanges, buildSummary } from "../src/lib/threemf.js"
 import { analyze } from "../src/lib/analise.js"
-import { autoAdjust, guardAi } from "../src/lib/automatico.js"
+import { autoAdjust, guardAi, joinChanges, RULES } from "../src/lib/automatico.js"
 
 /* Monta um 3MF só com caixas, trocando a geometria do exemplo. */
 const caixas = async (boxes, transform = "1 0 0 0 1 0 0 0 1 0 0 0") => {
@@ -136,18 +136,22 @@ test("refinar com a IA parte do que o automático já ajustou", async () => {
   assert.equal(p.cfg.enable_support, "0", "o projeto original não muda")
 })
 
-test("o resumo para a IA leva o que o Fatiô mediu, fez, avisou e o que a pessoa recusou", async () => {
+test("o resumo para a IA leva o que o Fatiô mediu, fez e avisou, as regras dele e o limite de cada chave", async () => {
   const { p } = await exemplo()
   const pieces = [{ id: p.objects[0].id, altura: 80, base: 250, suporte: 320, topoPlano: 0, curvo: 0.4, virar: "" }]
   p.cfg.enable_support = "0"
   const auto = autoAdjust(p, "forca", pieces)
-  const refused = auto.items.filter((i) => i.key === "sparse_infill_density")
-  const applied = auto.items.filter((i) => i.key !== "sparse_infill_density")
-  const s = buildSummary(applyChanges(p, applied), { brand: "Voolt3D", use: "x", notes: "" }, "a.3mf", { pieces, applied, refused, warnings: ["Aviso de teste."] })
+  const applied = auto.items
+  const s = buildSummary(applyChanges(p, applied), { brand: "Voolt3D", use: "x", notes: "" }, "a.3mf", { pieces, applied, rules: RULES, warnings: ["Aviso de teste."] })
   assert.match(s, /altura 80\.0 mm; apoio na mesa 2\.5 cm²; área no ar sem apoio 3\.2 cm²; .*curva 40%/)
   assert.match(s, /- enable_support: .+ -> .+ \(Tem parte/)
   assert.match(s, /enable_support = 1/)
-  assert.match(s, /não sugira de novo: sparse_infill_density/)
+  assert.match(s, /4 para aguentar força/)
+  assert.match(s, /^layer_height = 0\.2 \| 0\.08 a 0\.28$/m)
+  assert.match(s, /^nozzle_temperature = .* \| 190 a 240$/m)
+  assert.match(s, /^brim_type = .* \| opções: auto_brim, /m)
+  p.fixedLayers = true
+  assert.match(buildSummary(p, { brand: "x", use: "x", notes: "" }, "a.3mf"), /^layer_height = 0\.2 \| não mudar$/m)
   assert.match(s, /Aviso de teste/)
   assert.match(s, /pesquise na internet/)
 })
@@ -181,4 +185,37 @@ test("arquivo de outra impressora: avisa como trocar sem perder os ajustes", asy
   const s = buildSummary(p, { printer: "Bambu Lab P1S", brand: "x", use: "x", notes: "" }, "a.3mf")
   assert.match(s, /Impressora: Bambu Lab P1S/)
   assert.match(s, /feito para Bambu Lab A1/)
+})
+
+test("lista única: uma linha por configuração, com o valor do arquivo como ponto de partida", async () => {
+  const { p } = await exemplo()
+  const pieces = [{ id: "9", altura: 80, base: 4000, suporte: 320, topoPlano: 0, curvo: 0, virar: "" }]
+  p.objects = []
+  p.cfg.enable_support = "0"
+  const auto = autoAdjust(p, "forca", pieces).items
+  const base = applyChanges(p, auto)
+  const junta = (alteracoes) => joinChanges(p, auto, guardAi(evaluateChanges(base, alteracoes), auto, pieces))
+  const acha = (rows, key) => rows.filter((r) => r.key === key)
+  const rows = junta([
+    { chave: "wall_loops", valor: 6, motivo: "mais firme" }, // muda o do Fatiô
+    { chave: "enable_support", valor: 0 }, // tiraria a proteção
+    { chave: "sparse_infill_density", valor: "15%", motivo: "chega" }, // volta ao do arquivo
+    { chave: "sparse_infill_pattern", valor: "gyroid" }, // concorda
+    { chave: "nozzle_temperature", valor: 225 }, // só dela
+    { chave: "nozzle_temperature_initial_layer", valor: 300 }, // fora do limite
+  ])
+  assert.equal(new Set(rows.map((r) => r.key)).size, rows.length)
+  const [parede] = acha(rows, "wall_loops")
+  assert.deepEqual([parede.from, parede.before, parede.after, parede.on], ["ia", "2", "6", true])
+  const [suporte] = acha(rows, "enable_support")
+  assert.deepEqual([suporte.from, suporte.after, suporte.on], ["fatio", "1", true])
+  assert.match(suporte.msg, /pode cair/)
+  const [preench] = acha(rows, "sparse_infill_density")
+  assert.deepEqual([preench.from, preench.on], ["fatio", false])
+  assert.deepEqual(acha(rows, "sparse_infill_pattern").map((r) => [r.from, r.on]), [["fatio", true]])
+  assert.equal(acha(rows, "nozzle_temperature")[0].from, "ia")
+  assert.equal(acha(rows, "nozzle_temperature_initial_layer").length, 0)
+  // Só o que ficou marcado muda no arquivo; o resto sai com o valor de antes.
+  const sai = await openProject(await (await buildModified(p, rows.filter((r) => r.on))).arrayBuffer())
+  assert.deepEqual([sai.cfg.wall_loops, sai.cfg.enable_support, sai.cfg.sparse_infill_density], ["6", "1", p.cfg.sparse_infill_density])
 })

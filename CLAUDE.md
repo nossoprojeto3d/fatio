@@ -4,7 +4,7 @@ A versão anterior ao redesenho (Ajuste 3MF, página única) é o commit `4d1bf3
 
 O nome do app é **Fatiô** (com acento, como o Respondê). O repositório e a pasta local são `fatio` (antes `ajustes` e `ajuste-3mf`); a chave `ajuste3mf.prefs` do navegador não muda, para não perder as preferências de quem já usa.
 
-App web que ajusta projetos do Bambu Studio sozinho: lê o `.3mf`, mede a peça, escolhe os ajustes pelo formato e pelo uso e devolve um `-ajustado.3mf`. Quem quiser refina com a própria IA (resumo para copiar, resposta em JSON para colar). Tudo no navegador, sem servidor e sem chave de API.
+App web que ajusta projetos do Bambu Studio: lê o `.3mf`, mede a peça, monta um pedido para a IA da própria pessoa, junta a resposta com os ajustes dele e devolve um `-ajustado.3mf`. Tudo no navegador, sem servidor e sem chave de API.
 Publicado em https://nossoprojeto3d.com.br/fatio/ (repositório `fatio`; os antigos `/ajustes/` e `/ajuste-3mf/` redirecionam pelo site principal, com `public/ajustes`, `public/ajuste-3mf` e o `404.astro` de lá). O README.md explica o fluxo completo.
 
 ## Stack
@@ -28,7 +28,7 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
 
 ## Arquivos
 
-- `src/App.tsx`: duas telas. A home (nome "Fatiô" grande em laranja, a frase "Seu arquivo pronto para imprimir.", cena 3D, "Começar", "Ver um exemplo" e os 3 passos; ocupa exatamente a altura da tela, sem rolar) e a ferramenta em `#ferramenta`, também na altura da tela. Na ferramenta, a pessoa escolhe o arquivo e já vê "Pronto. Fizemos N ajustes": à esquerda a miniatura que vem no 3MF e "Para que serve a peça?"; à direita os ajustes em português simples e o botão de baixar, preso embaixo. "Refinar com a minha IA" troca só o lado direito, e "Otimizar outro arquivo" fica sempre embaixo do botão de baixar. No celular é tudo numa coluna que rola por dentro. O voltar do navegador e o ‹ andam um passo por vez (conferir, IA, ajustes, escolher arquivo, home); cada passo é uma entrada numerada no histórico (`passo`). O logo leva direto à home. Ler um arquivo (arrastar, exemplo) abre a ferramenta.
+- `src/App.tsx`: duas telas. A home (nome "Fatiô" grande em laranja, a frase "Seu arquivo pronto para imprimir.", cena 3D, "Começar", "Ver um exemplo" e os 3 passos; ocupa exatamente a altura da tela, sem rolar) e a ferramenta em `#ferramenta`, também na altura da tela. Depois de escolher o arquivo são 3 passos (Sua peça, Sua IA, Conferir): no computador, a peça grande, o nome e a lista das etapas ficam à esquerda e a tarefa à direita; no celular, a peça fica em cima e o painel sobe por cima dela, com a barra de 3 partes. O voltar do navegador e o ‹ andam um passo por vez (conferir, IA, peça, escolher arquivo, home); cada passo é uma entrada numerada no histórico (`passo`). O logo leva direto à home. Ler um arquivo (arrastar, exemplo) abre a ferramenta.
 - `src/lib/analise.js` (roda em `analise.worker.js`, fora da tela principal): mede cada peça na posição em que está na mesa (altura, apoio, partes no ar, topo plano, curvas). Lê o XML direto dos bytes para caber na memória do celular.
 - `src/lib/automatico.js`: as regras que viram ajuste, com título e motivo. Testes em `tests/automatico.test.mjs`.
 - `src/components/print-scene.tsx`: vaso sendo impresso camada por camada (Three.js). Pausa fora da tela e fica parado com movimento reduzido.
@@ -55,28 +55,35 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
 - O fatiamento antigo (G-code, md5, relação e dados em `slice_info.config`) sai do arquivo ajustado, para ninguém imprimir a versão velha. O `custom_gcode_per_layer.xml` fica: são as pausas e trocas de cor da pessoa.
 - Bico e filamento do resumo são os do arquivo, mesmo fora das listas da tela.
 - **"Sua impressora"** (campo fixo, escolhido pelo Junior em 23/12/2026) vem com a do arquivo e, depois que a pessoa escolhe, fica guardada em `minhaImpressora` dentro de `ajuste3mf.prefs`. O `printer` antigo das preferências não vale: era gravado sem ninguém escolher, e a IA recebia a impressora errada. Descartadas: tocar no nome (quem não sabe não descobre) e perguntar antes do primeiro arquivo.
-  - Se for diferente da do arquivo, só avisa, não converte: o 3MF traz os comandos da máquina. O aviso ocupa o lugar de "clique em fatiar".
+  - Se for diferente da do arquivo, só avisa, não converte: o 3MF traz os comandos da máquina. No Conferir, o aviso vem no lugar de "clique em fatiar".
   - Ao trocar a impressora, o Bambu Studio abre uma janela e "Descartar valor modificado" apaga os ajustes; por isso o aviso manda escolher "Usar valor modificado" (visto no código dele, `Tab.cpp` e `UnsavedChangesDialog.cpp`, e na tradução da versão 2.9; falta ver na tela).
   - O nome aparece sempre completo, com a marca ("Bambu Lab A1"): o Junior quer abrir para outras marcas depois de fechar esta fase (23/12/2026).
   - Impressora nova da Bambu: acrescente em `IMPRESSORAS` no `App.tsx`, com o nome de `printer_model`.
 - O input de arquivo não tem `accept` de propósito (o iPhone poderia bloquear o .3mf), e os campos têm 16px até 1024px (senão o iPhone dá zoom).
 - Objetivo do app (Junior, 23/12/2026): quem não sabe fatiar entra com o arquivo e sai com ele pronto, sem sair do Fatiô e **sem nenhum custo para nós** (nada de IA paga por nós nem servidor).
-- **Modo automático** (direção A "Já sai pronto", escolhida pelo Junior em 23/12/2026). Descartadas: B, três perguntas em telas separadas (cansa quem volta sempre); C, peça em 3D com pontos (pesa no celular simples).
+- **A IA é obrigatória antes de ver qualquer ajuste** (Junior, 23/12/2026: "se ver a edição pronta vai ignorar e achar que tá pronto"). Os passos 1 e 2 não mostram ajuste, contagem nem botão de baixar, e nenhum texto diz que já está pronto. Substitui a direção "Já sai pronto" do mesmo dia.
+  - Layout A1, "peça à vista", escolhido entre três. Descartados: A2, etapas que abrem uma embaixo da outra; A3, tela cheia. Antes deles: coluna central, tudo numa tela só, conversa, e caixa da IA ao lado dos ajustes prontos.
+  - Um toque copia o pedido e abre a IA; outro cola a resposta. Se o navegador não deixar colar, abre um campo. Colar o próprio pedido é barrado em `extractJson`: o exemplo de JSON dentro dele viraria resposta.
+  - Conferir é uma lista só (`joinChanges` em `automatico.js`), uma linha por chave, com "Fatiô" ou "Sua IA". Se os dois mexem na mesma chave, vale a da IA, menos quando ela tira uma proteção (fica a do Fatiô, com aviso) ou quer deixar como estava (chega desmarcada). Desmarcar volta ao valor do arquivo.
+  - O aviso de outra impressora e os da peça aparecem só no Conferir.
+  - O exemplo usa uma resposta pronta (`RESPOSTA_EXEMPLO`), porque ali não há o que mandar para a IA.
+- **Imagem da peça** (23/12/2026): projeto com várias placas ou objetos mostra a capa (`Auxiliaries/.thumbnails/thumbnail_middle.png`, comum nos baixados do MakerWorld), a única imagem da peça montada; sem capa, mostra todas as placas. Montar as partes sozinho não dá: o 3MF guarda onde cada uma está na mesa, não como se encaixam.
+- **Ajustes do Fatiô** (`autoAdjust`): entram na lista do Conferir e no pedido para a IA.
   - Tudo que o automático sugere passa pelo `evaluateChanges`, com os mesmos limites da resposta da IA.
   - Só melhora: nunca diminui parede, nem desliga suporte, nem mexe em quem já está melhor que a regra. Rodar duas vezes não muda mais nada.
   - Sem conseguir medir a peça, não mexe no suporte e avisa.
   - Suporte: conta como "no ar" o que passa de 30° sem apoio, fora vão de até 10 mm entre dois apoios e bolso fechado por dentro. Conferido com o Bambu Studio 2.9 em 6 arquivos: onde acusou, ele gerou suporte. O `analise.js` pode deixar passar partes muito pequenas.
   - Pausa, troca de cor por altura ou camada variável travam a altura de camada (vale para a IA também): mudar tiraria a troca do lugar.
   - Os números das regras (paredes 2/3/4/3, preenchimento 15% e 25%, topo de 0,8 mm, borda de 5 mm, primeira camada a 30 mm/s) são escolha nossa, não são da Bambu.
-  - Cada ajuste tem um ✓ e a linha toda é tocável (escolhido em 23/12/2026). Descartadas: chave liga/desliga (disputa com o botão de baixar e convida o iniciante a mexer) e link "Escolher o que muda" (um toque a mais). Trocar o uso ou o arquivo marca tudo de novo.
+  - Cada ajuste tem um ✓ e a linha toda é tocável (escolhido em 23/12/2026). Descartadas: chave liga/desliga (disputa com o botão de baixar) e link "Escolher o que muda" (um toque a mais). Mudar algo no passo Sua peça apaga a resposta da IA, porque ela foi dada para outro pedido.
   - Posição da peça (`betterSide` em `analise.js`): só avisa, não vira, porque virar muda a face que fica bonita e tira do lugar as pausas. Avisa quando outro lado apoia no mínimo 4 cm² e não menos que hoje, e deixa no máximo 30% da área no ar. Fica calado se o projeto tem pausa ou troca de cor por altura. Nos 101 projetos do Mac avisou em 2, e nos 2 o Bambu Studio escolheu a mesma posição. Não copie a orientação automática dele sem esse filtro: ela pôs a varinha em pé com 265 mm, acima do que a A1 imprime.
   - A busca de posição demora mais, então o worker manda as medidas primeiro e a posição depois.
   - Não conserta malha: só avisa. Por isso a tela nunca promete resultado perfeito.
-- **Fatiô mais IA** (Junior, 23/12/2026): a IA soma, não recomeça. O resumo leva as medidas das peças, os ajustes feitos com o motivo, os que a pessoa recusou e os avisos, e pede para a IA pesquisar a recomendação atual do fabricante e dizer a fonte. O arquivo sai com o automático mais o que a IA mudou.
-  - Se a IA tirar uma proteção que a medida pede (suporte com parte no ar, borda de peça alta), a mudança chega desmarcada e com aviso (`guardAi` em `automatico.js`).
+- **Fatiô mais IA** (Junior, 23/12/2026): a IA soma, não recomeça. O pedido leva as medidas das peças, os ajustes feitos com o motivo, os avisos, as regras do Fatiô (`RULES` em `automatico.js`, atualize junto com `autoAdjust`) e o que o app aceita em cada chave naquele projeto. Pede para a IA pesquisar a recomendação atual do fabricante e dizer a fonte.
+  - Se a IA tirar uma proteção que a medida pede (suporte com parte no ar, borda de peça alta), ela não entra ou chega desmarcada, com aviso (`guardAi` e `joinChanges`).
   - Teste com IA real no presépio: 2 ajustes do Fatiô mantidos e 11 somados, todos dentro dos limites. A resposta varia, e algumas fontes foram anúncios de loja: por isso a pessoa confere antes de baixar.
   - Conexão automática com a IA descartada: chave de API é cobrada à parte e difícil para iniciante, e IA paga por nós tem custo.
-- Tela enxuta (23/12/2026): saíram a barra de etapas e os campos bico, AMS, filamento e prioridade: o que importa vem do arquivo. Marca e "O que você quer melhorar?" ficam só na tela da IA. A preferência antiga guardada no navegador é mantida inteira; só `brand` e `minhaImpressora` são gravadas.
+- Tela enxuta (23/12/2026): saíram os campos bico, AMS, filamento e prioridade: o que importa vem do arquivo. Marca e "O que você quer nessa peça?" ficam no passo Sua peça. A preferência antiga guardada no navegador é mantida inteira; só `brand`, `minhaImpressora` e `ia` são gravadas.
 - Aviso flutuante só para erro. O resto aparece no próprio título, porque o aviso cobria o topo no celular.
 - No navegador de dentro do Instagram e do Facebook aparece um aviso para abrir no navegador, porque o download pode falhar lá. Falta testar num celular de verdade.
 - Toda chave alterada precisa entrar em `different_settings_to_system` (posição 0 para processo, uma por filamento, última para impressora). Sem isso, o Bambu Studio volta a chave para o valor do perfil do sistema ao abrir o projeto. Ao adicionar uma chave de filamento, inclua em `FILAMENT_KEYS` no `threemf.js`.
@@ -93,9 +100,9 @@ O logo, o favicon e o ícone do iPhone ficam em `public/`, numa versão em cor �
 Usado pelo `/conferir-site` com `npm run dev`, no celular (390px) e no desktop (1366px):
 
 1. O app abre sem erros no console e a cena 3D da home anima.
-2. "Ver um exemplo" mostra 3 ajustes e o botão "Agora com o meu arquivo".
-3. Enviar um `.3mf` de teste. Se não houver na máquina, pergunte ao usuário qual usar. Aparecem miniatura, impressora, bico, filamento e os ajustes.
-4. Trocar "Sua impressora" mostra o aviso embaixo do título, e voltar para a do arquivo tira. Trocar "Para que serve a peça?" refaz a lista na hora. Desmarcar um ajuste muda a contagem, e o arquivo baixado mantém o valor original dele; sem nenhum marcado, o botão trava.
-5. Baixar: o título vira "Arquivo baixado." e o `-ajustado.3mf` abre com os valores mostrados.
-6. "Refinar com a minha IA": copiar o resumo, colar um JSON com uma chave fora da faixa (aparece ignorada), desmarcar um ajuste e baixar. O arquivo sai com o automático mais o que foi marcado.
+2. "Ver um exemplo", "Continuar", "Ver a resposta de exemplo": lista com itens do Fatiô e da IA, e o botão "Agora com o meu arquivo".
+3. Enviar um `.3mf` de teste. Se não houver na máquina, pergunte ao usuário qual usar. Aparecem a peça (todas as placas ou a capa), a impressora, o bico e o filamento. Nenhum ajuste, contagem ou botão de baixar antes da resposta da IA.
+4. "Copiar pedido e abrir": abre a IA escolhida e o pedido copiado tem medidas, regras e limites. Colar o próprio pedido dá erro.
+5. Colar um JSON com uma chave fora da faixa (fica em "não entrou"), uma igual à do Fatiô com outro valor (uma linha só, "Sua IA") e `enable_support` 0 numa peça com parte no ar (fica o suporte). Com outra impressora escolhida, o aviso aparece em cima da lista.
+6. Desmarcar um item muda a contagem, e o arquivo baixado mantém o valor original dele; sem nenhum marcado, o botão trava. Baixar troca o título para "Arquivo baixado.".
 7. Enviar um arquivo que não é 3MF mostra o erro na tela.
