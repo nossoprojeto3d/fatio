@@ -12,3 +12,6 @@ dist
 *.log
 .vscode
 .idea
+
+# Registro que o Bambu Studio deixa ao fatiar pela linha de comando
+/result.json
