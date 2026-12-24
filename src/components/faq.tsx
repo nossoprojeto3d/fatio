@@ -63,7 +63,7 @@ export function Duvidas({ open, onOpenChange }: { open: boolean; onOpenChange: (
 export function Footer() {
   return (
     <footer className="border-t border-hairline max-sm:[@media(max-height:719px)]:hidden">
-      <div className="mx-auto flex max-w-6xl items-center justify-center px-4 py-4 text-[0.8125rem] text-muted-foreground sm:justify-start sm:px-6 lg:py-5">
+      <div className="mx-auto flex max-w-[75rem] items-center justify-center px-4 py-4 text-[0.8125rem] text-muted-foreground sm:justify-start sm:px-6 lg:py-5">
         <p className="flex items-center gap-2">
           <ShieldCheck weight="duotone" className="size-[18px] shrink-0 text-primary-ink" />
           Seu arquivo não sai do navegador

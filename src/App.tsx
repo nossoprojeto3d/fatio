@@ -518,6 +518,21 @@ export default function App() {
     setPaste("")
   }
 
+  /** Volta para a primeira etapa sem nada da peça anterior. Impressora, marca e IA ficam: são da pessoa. */
+  function recomecar() {
+    focusOnEnter.current = true
+    limparIa()
+    setIa(false)
+    setProject(null)
+    setFileName("")
+    setIsExample(false)
+    setPecas(null)
+    setUso("decorar")
+    setUsoTexto("")
+    setInteiro(false)
+    setFileError("")
+  }
+
   function continuar() {
     focusOnEnter.current = true
     setIa(true)
@@ -752,7 +767,7 @@ export default function App() {
               className="pointer-events-none absolute top-[18%] right-[-10%] -z-10 size-[min(70vw,640px)] rounded-full opacity-40 blur-3xl max-lg:top-[48%] max-lg:right-[-30%]"
               style={{ background: "radial-gradient(circle, color-mix(in oklab, var(--primary) 55%, transparent), transparent 65%)" }}
             />
-            <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-24 pb-4 sm:px-6 lg:grid lg:items-center sm:pt-28 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-10 lg:pt-24 lg:pb-6">
+            <div className="mx-auto flex w-full max-w-[75rem] flex-col gap-6 px-4 pt-24 pb-4 sm:px-6 lg:grid lg:items-center sm:pt-28 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-10 lg:pt-24 lg:pb-6">
               <div className="grid gap-6">
                 <m.p
                   initial={{ opacity: 0, y: 8 }}
@@ -825,7 +840,8 @@ export default function App() {
           <Footer />
           </m.div>
           ) : (
-          <m.div key="ferramenta" initial={{ opacity: 0, y: reduce ? 0 : 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: EASE }}>
+          // Só opacidade: descer a tela 16px fazia a barra de rolagem piscar e tudo andar para o lado
+          <m.div key="ferramenta" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: EASE }}>
           {/* Ferramenta: quatro passos com a peça à vista; os ajustes só aparecem depois da resposta da IA */}
           <main ref={toolRef} aria-label="Ferramenta" className="flex h-dvh flex-col px-3 pt-21 pb-3 sm:pt-22 lg:pt-24 lg:pb-6">
             <p role="status" aria-live="polite" className="sr-only">
@@ -1129,7 +1145,7 @@ export default function App() {
                       </div>
                       <div className={RODAPE}>
                         {isExample || !linhas.length ? (
-                          <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={() => fileInput.current?.click()}>
+                          <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={recomecar}>
                             <UploadSimple weight="bold" />
                             {isExample ? "Agora com o meu arquivo" : "Otimizar outro arquivo"}
                           </Button>
@@ -1139,7 +1155,7 @@ export default function App() {
                               {busy ? <CircleNotch weight="bold" className="animate-spin" /> : <DownloadSimple weight="bold" />}
                               {busy ? "Gerando…" : !marcadas.length ? "Marque pelo menos uma" : downloaded ? "Baixar de novo" : marcadas.length === 1 ? "Baixar com 1 mudança" : `Baixar com ${marcadas.length} mudanças`}
                             </Button>
-                            <LinkAcao className="mx-auto -mb-1.5 block" onClick={() => fileInput.current?.click()}>Otimizar outro arquivo</LinkAcao>
+                            <LinkAcao className="mx-auto -mb-1.5 block" onClick={recomecar}>Otimizar outro arquivo</LinkAcao>
                           </>
                         )}
                       </div>
