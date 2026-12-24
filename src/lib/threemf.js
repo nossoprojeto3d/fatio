@@ -377,6 +377,27 @@ function swapFilament(p, table, printer) {
   return { ...p, cfg, swapped: materials(c)[0] };
 }
 
+/** Placas da mesa: o nome que o Bambu Studio grava, a temperatura de cada uma e como mostramos. */
+const PLATES = {
+  'Textured PEI Plate': { key: 'textured_plate_temp', nome: 'Texturizada' },
+  'High Temp Plate': { key: 'hot_plate_temp', nome: 'Lisa' },
+  'Cool Plate': { key: 'cool_plate_temp', nome: 'Fria' },
+  'Supertack Plate': { key: 'supertack_plate_temp', nome: 'SuperTack' },
+  'Engineering Plate': { key: 'eng_plate_temp', nome: 'Engenharia' }
+};
+const PLATE_BED = /[ \t]*<metadata key="bed_type" value="[^"]*"\s*\/>[ \t]*\r?\n?/g;
+/** Marca no projeto a placa que a pessoa usa (p.plate). Vale a temperatura que o filamento já traz para ela; se for 0,
+    o Bambu Studio não deixa fatiar. Na dúvida, não mexe e avisa para escolher lá (plateManual). */
+function swapPlate(p, table) {
+  if (!PLATES[p.plate]) return p;
+  const { cfg } = p, { key } = PLATES[p.plate], no = table && table.semPlaca[detect(p).printer];
+  // Cada placa do projeto pode ter um tipo próprio, que valeria mais que a escolha.
+  const modelXml = p.modelXml.replace(PLATE_BED, '');
+  if (cfg.curr_bed_type === p.plate && modelXml === p.modelXml) return p;
+  if (!cfg.curr_bed_type || !asList(cfg[key]).length || !asList(cfg[key + '_initial_layer']).length || !no || no.includes(p.plate)) return { ...p, plateManual: true };
+  return { ...p, modelXml, cfg: { ...cfg, curr_bed_type: p.plate }, plateFrom: cfg.curr_bed_type };
+}
+
 /* ---------- Resumo para a IA ---------- */
 const ASK = 'Preciso ajustar as configurações de um projeto do Bambu Studio antes de fatiar.';
 /** O que o app aceita em cada chave deste projeto, para a IA não sugerir algo que seria recusado. */
@@ -404,7 +425,8 @@ function buildSummary(p, f, fileName, found) {
   if (p.swapped) L.push('Atenção: o arquivo foi feito com ' + p.swapped + ' e o app já trocou para ' + p.material + ', com o perfil genérico oficial da Bambu. As temperaturas, a ventoinha e a vazão abaixo já são de ' + p.material + ': ajuste para a marca, se ela recomendar outro valor.');
   L.push('Marca do filamento: ' + (f.brand === 'Outros' ? 'não listada (use um perfil genérico e conservador)' : f.brand));
   L.push('Uso da peça: ' + f.use);
-  if (p.cfg.curr_bed_type) L.push('Mesa em uso: ' + p.cfg.curr_bed_type + ' (só a temperatura desta mesa vale)');
+  const plate = p.plate || p.cfg.curr_bed_type;
+  if (plate) L.push('Mesa em uso: ' + plate + ' (só a temperatura desta mesa vale' + (PLATES[plate] ? ': ' + PLATES[plate].key + ' e ' + PLATES[plate].key + '_initial_layer' : '') + ')');
   L.push('');
   L.push('Projeto: ' + (fileName || 'sem nome') + (p.app ? ' | ' + p.app : '') + ' | ' + (p.plates || 1) + ' placa(s) | ' + p.objects.length + ' objeto(s)');
   if (p.objects.length) L.push('Objetos: ' + p.objects.slice(0, 12).map(o => o.name).join(', ') + (p.objects.length > 12 ? ' ...' : ''));
@@ -542,7 +564,7 @@ async function buildModified(p, accepted, opts) {
   if (o.removeOverrides) modelXml = stripOverrides(modelXml, new Set(accepted.map(c => c.key)));
   // O G-code antigo não tem os ajustes: sai do arquivo para ninguém imprimir a versão velha sem querer.
   modelXml = modelXml.replace(/(key="gcode_file"\s+value=")[^"]*"/g, '$1"');
-  if (modelXml !== p.modelXml) rep.set(MS_PATH, modelXml);
+  if (modelXml !== p.modelXml || p.plateFrom) rep.set(MS_PATH, modelXml);
   const sliceE = findEntry(p.zip, SLICE_PATH);
   if (sliceE) rep.set(SLICE_PATH, dec.decode(await readEntry(p.zip, sliceE)).replace(/[ \t]*<plate>[\s\S]*?<\/plate>[ \t]*\r?\n?/g, ''));
   const items = [];
@@ -587,4 +609,4 @@ async function makeExample() {
   return await new Blob(writeZip(items)).arrayBuffer();
 }
 
-export { otherNozzle, otherMaterial, swapFilament, openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };
+export { otherNozzle, otherMaterial, swapFilament, swapPlate, PLATES, openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };

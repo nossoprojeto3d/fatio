@@ -1,6 +1,6 @@
 // Modo automático: escolhe os ajustes pela forma da peça e pelo uso, sem IA e sem servidor.
 // Toda sugestão passa pelo mesmo filtro da resposta da IA (evaluateChanges): os limites são os do projeto.
-import { detect, evaluateChanges, otherMaterial, otherNozzle } from './threemf.js';
+import { detect, evaluateChanges, otherMaterial, otherNozzle, PLATES } from './threemf.js';
 
 /** Usos da tela, com o nome que vai no resumo para a IA. */
 const USES = [
@@ -27,7 +27,6 @@ const RULES = [
 
 const list = v => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
 const num = v => parseFloat(list(v)[0]);
-const PLATES = { 'Cool Plate': 'cool_plate_temp', 'Engineering Plate': 'eng_plate_temp', 'High Temp Plate': 'hot_plate_temp', 'Textured PEI Plate': 'textured_plate_temp', 'Supertack Plate': 'supertack_plate_temp' };
 
 const model = v => String(v || '').replace(/\s+\d\.\d+ nozzle.*$/, '').trim();
 
@@ -89,8 +88,11 @@ function autoAdjust(p, use, pieces, printer) {
     const fixed = now.map((t, i) => { const f = self.length === now.length ? Number(self[i]) - 1 : i; return lo[f] > 0 && hi[f] > lo[f] ? Math.min(hi[f], Math.max(lo[f], t)) : t; });
     if (fixed.some((t, i) => t !== now[i])) add(key, fixed, key === 'nozzle_temperature' ? 'Temperatura do filamento corrigida' : 'Temperatura da primeira camada corrigida', 'Estava fora da faixa que o filamento aceita.');
   }
-  const plate = PLATES[c.curr_bed_type];
-  if (plate && !newMaterial && list(c[plate]).some(t => Number(t) === 0)) warnings.push('A mesa escolhida no projeto não é indicada para este filamento. Troque o tipo de mesa no Bambu Studio.');
+  const plate = PLATES[p.plate || c.curr_bed_type], cold = x => list(c[x.key]).some(t => Number(t) === 0);
+  if (plate && !newMaterial && cold(plate)) {
+    const good = Object.keys(PLATES).filter(n => list(c[PLATES[n].key]).length && !cold(PLATES[n]) && !(p.noPlates || []).includes(n)).map(n => PLATES[n].nome);
+    warnings.push('A placa ' + plate.nome + ' não é indicada para ' + (types.join(' e ') || 'este filamento') + ', e o Bambu Studio pode não deixar fatiar.' + (good.length ? ' Use uma destas: ' + good.join(', ') + '.' : ''));
+  }
   if (types.some(t => /^(ABS|ASA|PC|PA)\b/.test(t)) && /\b(A1|A1 mini|P1P|A2L)$/.test(model(printer || c.printer_model))) warnings.push(types.join(' e ') + ' costuma empenar em impressora aberta. O ideal é uma impressora fechada.');
   if (p.fixedLayers && looks) warnings.push('O projeto tem altura de camada própria, pausa ou troca de cor por altura. Por isso não mexemos nas camadas.');
 
@@ -116,7 +118,11 @@ function autoAdjust(p, use, pieces, printer) {
     ? (swapMachine ? 'Troque também o filamento' : 'Este arquivo foi feito para ' + madeWith.join(' e ') + '. No Bambu Studio, troque o filamento') + ' para ' + newMaterial
       + (swapMachine ? '' : ' antes de fatiar') + ': a temperatura vem dele. Se aparecer uma pergunta nessa troca, escolha "Descartar valor modificado".'
     : '';
-  const swap = [swapMachine, swapMaterial].filter(Boolean).join(' ');
+  // Ao trocar a impressora lá, a placa pode voltar para a última usada nela.
+  const swapPlateMsg = p.plate && (p.plateManual || newPrinter)
+    ? (p.plateManual ? 'No Bambu Studio, escolha a placa ' + PLATES[p.plate].nome : 'Confira também se a placa continua ' + PLATES[p.plate].nome) + ' (' + p.plate + ')' + ' antes de fatiar.'
+    : '';
+  const swap = [swapMachine, swapMaterial, swapPlateMsg].filter(Boolean).join(' ');
   return { items, warnings, swap };
 }
 

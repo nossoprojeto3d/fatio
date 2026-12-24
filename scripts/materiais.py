@@ -62,6 +62,9 @@ for nome in sorted(FIL):
     assert set(v) == chaves, (nome, set(v) ^ chaves)  # chave só de alguns: sobraria o valor do material antigo
     perfis[nome] = {"id": p["filament_id"], "v": {k: x for k, x in v.items() if base[mat].get(k) != x}}
 
+# Placas que a Bambu não aceita em cada impressora, com o nome que vai no projeto.
+sem_placa = {n: [x.split(" / ")[-1] for x in MAQ[n].get("not_support_bed_type", "").split(";") if x and x != "3D Effect Plate"] for n in sorted(impressoras)}
+
 saida = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src/lib/materiais.json")
-json.dump({"impressoras": impressoras, "base": base, "perfis": perfis}, open(saida, "w"), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+json.dump({"impressoras": impressoras, "semPlaca": sem_placa, "base": base, "perfis": perfis}, open(saida, "w"), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 print(len(impressoras), "impressoras,", len(perfis), "perfis,", os.path.getsize(saida) // 1024, "KB")

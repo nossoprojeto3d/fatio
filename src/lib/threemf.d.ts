@@ -30,6 +30,14 @@ export type Project = {
   swapped?: string
   /** A Bambu não tem perfil deste material para a impressora e o bico escolhidos. */
   noProfile?: boolean
+  /** Placa da mesa escolhida pela pessoa ("Cool Plate"). Vazio: a do arquivo. */
+  plate?: string
+  /** Placas que a impressora da pessoa não aceita. */
+  noPlates?: string[]
+  /** Placa que o arquivo tinha antes de o Fatiô trocar. */
+  plateFrom?: string
+  /** O Fatiô não trocou a placa: a pessoa escolhe no Bambu Studio. */
+  plateManual?: boolean
   /** A capa do projeto (peça montada) ou uma imagem por placa. */
   thumbs: Blob[]
 }
@@ -43,11 +51,14 @@ export type Achados = {
 }
 export function buildSummary(p: Project, f: Pedido, fileName: string, found?: Achados): string
 export type Materiais = {
+  semPlaca: Record<string, string[]>
   impressoras: Record<string, Record<string, Record<string, string>>>
   base: Record<string, Record<string, string[]>>
   perfis: Record<string, { id: string; v: Record<string, string[]> }>
 }
 export function swapFilament(p: Project, table: Materiais | null, printer?: string): Project
+export const PLATES: Record<string, { key: string; nome: string }>
+export function swapPlate(p: Project, table: Materiais | null): Project
 export function extractJson(text: string): unknown
 export function evaluateChanges(p: Project, data: unknown): Change[]
 export function applyChanges(p: Project, accepted: Change[]): Project

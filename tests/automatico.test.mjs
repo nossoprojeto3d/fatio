@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { openProject, makeExample, buildModified, applyChanges, evaluateChanges, buildSummary, swapFilament } from "../src/lib/threemf.js"
+import { openProject, makeExample, buildModified, applyChanges, evaluateChanges, buildSummary, swapFilament, swapPlate } from "../src/lib/threemf.js"
 import { analyze } from "../src/lib/analise.js"
 import { autoAdjust, guardAi, joinChanges, RULES } from "../src/lib/automatico.js"
 
@@ -334,4 +334,45 @@ test("na dúvida, o material do arquivo não é trocado", async () => {
   assert.equal(fica({}, "TPU", { nozzle: "0.2" }).noProfile, true)
   const mini = fica({}, "ABS", { printer: "Bambu Lab A1 mini" })
   assert.match(autoAdjust(mini, "dia", pecas, "Bambu Lab A1").swap, /não tem perfil de ABS/)
+})
+
+test("placa da mesa: vai para o arquivo com a temperatura dela, inclusive onde cada placa tinha a sua", async () => {
+  const o = await openProject(await makeExample()), n = o.cfg.filament_type.length, t = v => Array(n).fill(v)
+  const cfg = { ...o.cfg, cool_plate_temp: t("35"), cool_plate_temp_initial_layer: t("35"), textured_plate_temp_initial_layer: t("55") }
+  const p = { ...o, cfg, modelXml: o.modelXml.replace("<plate>", '<plate>\n    <metadata key="bed_type" value="Textured PEI Plate"/>') }
+  const fria = swapPlate({ ...p, plate: "Cool Plate" }, PERFIS)
+  assert.equal(fria.plateFrom, "Textured PEI Plate")
+  const q = await openProject(await (await buildModified(fria, [])).arrayBuffer())
+  assert.equal(q.cfg.curr_bed_type, "Cool Plate")
+  assert.doesNotMatch(q.modelXml, /bed_type/)
+  assert.match(q.modelXml, /plater_id/)
+  assert.equal(q.cfg.cool_plate_temp[0], "35")
+  assert.match(buildSummary(fria, { brand: "Sunlu", use: "x" }, "x.3mf"), /Mesa em uso: Cool Plate .*cool_plate_temp/)
+  // Mesma placa: só sai o tipo próprio; sem ele, o projeto volta como veio.
+  const igual = { ...o, cfg, plate: "Textured PEI Plate" }
+  assert.equal(swapPlate(igual, PERFIS), igual)
+  assert.doesNotMatch(swapPlate({ ...p, plate: "Textured PEI Plate" }, PERFIS).modelXml, /bed_type/)
+})
+
+test("placa da mesa: na dúvida não troca e avisa", async () => {
+  const o = await openProject(await makeExample()), n = o.cfg.filament_type.length, t = v => Array(n).fill(v)
+  const cfg = { ...o.cfg, cool_plate_temp: t("35"), cool_plate_temp_initial_layer: t("35") }
+  const casos = [
+    [{ ...cfg, printer_model: "Bambu Lab A1 mini", printer_settings_id: "Bambu Lab A1 mini 0.4 nozzle" }, PERFIS], // não aceita a fria
+    [{ ...cfg, printer_model: "Outra", printer_settings_id: "Outra" }, PERFIS],
+    [o.cfg, PERFIS], // sem a temperatura dessa placa
+    [cfg, null], // a tabela não carregou
+  ]
+  for (const [c, tabela] of casos) {
+    const r = swapPlate({ ...o, cfg: c, plate: "Cool Plate" }, tabela)
+    assert.equal(r.cfg.curr_bed_type, "Textured PEI Plate")
+    assert.match(autoAdjust(r, "dia", null, "").swap, /escolha a placa Fria \(Cool Plate\)/)
+  }
+  // Temperatura 0: o Bambu Studio não fatia, e o Fatiô diz quais servem.
+  const zero = swapPlate({ ...o, cfg: { ...cfg, cool_plate_temp: t("0") }, plate: "Cool Plate", noPlates: ["High Temp Plate"] }, PERFIS)
+  const aviso = autoAdjust(zero, "dia", null, "").warnings.join()
+  assert.match(aviso, /placa Fria não é indicada para PLA/)
+  assert.match(aviso, /Use uma destas: Texturizada\./)
+  // Trocar a impressora lá pode mudar a placa.
+  assert.match(autoAdjust(swapPlate({ ...o, cfg, plate: "Cool Plate" }, PERFIS), "dia", null, "Bambu Lab P1S").swap, /placa continua Fria/)
 })

@@ -34,7 +34,7 @@ import { Parceiro } from "@/components/parceiro"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { ConsentBanner } from "@/components/consent-banner"
-import { applyChanges, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, swapFilament, type Materiais, type Project } from "@/lib/threemf"
+import { applyChanges, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, PLATES, swapFilament, swapPlate, type Materiais, type Project } from "@/lib/threemf"
 import { autoAdjust, guardAi, joinChanges, RULES, USES, type Linha, type Peca, type UseId } from "@/lib/automatico"
 
 // A cena 3D é pesada (Three.js): carrega à parte, depois do resto da página.
@@ -44,7 +44,10 @@ const PrintScene = lazy(() => import("@/components/print-scene"))
 const LOGO = import.meta.env.BASE_URL + "logo.png"
 const INSTAGRAM = "https://instagram.com/nossoprojeto3d"
 
-const BRANDS = ["Multifila", "Voolt3D", "Bambu Lab", "3D Lab", "Polymaker", "eSun", "Sunlu", "Creality", "Elegoo", "Overture", "Hatchbox", "Prusament", "Anycubic", "Outros"]
+// A Voolt3D é a parceira: vem primeiro (Junior, 24/12/2026)
+const BRANDS = ["Voolt3D", "Multifila", "Bambu Lab", "3D Lab", "Polymaker", "eSun", "Sunlu", "Creality", "Elegoo", "Overture", "Hatchbox", "Prusament", "Anycubic", "Outros"]
+/** Nome no Bambu Studio e a dica para reconhecer a placa na mão */
+const PLACAS = [["Textured PEI Plate", "áspera"], ["High Temp Plate", "PEI liso"], ["Cool Plate", "Cool Plate"], ["Supertack Plate", "Cool Plate SuperTack"], ["Engineering Plate", "Engineering Plate"]]
 const IMPRESSORAS = ["A1", "A1 mini", "A2L", "P1P", "P1S", "P2S", "X1 Carbon", "X1E", "X2D", "H2S", "H2D", "H2D Pro", "H2C"].map((n) => "Bambu Lab " + n)
 const MATERIAIS = ["PLA", "PETG", "TPU", "ABS", "ASA", "PC", "PA", "PLA-CF", "PETG-CF"]
 const BICOS = ["0.2", "0.4", "0.6", "0.8"]
@@ -321,6 +324,7 @@ export default function App() {
   const [meuBico, setMeuBico] = useState("")
   // Não fica guardado: muda de peça para peça, ao contrário da impressora e do bico
   const [material, setMaterial] = useState("")
+  const [placa, setPlaca] = useState("")
   const [fileName, setFileName] = useState("")
   const [isExample, setIsExample] = useState(false)
   const [fileError, setFileError] = useState("")
@@ -387,6 +391,7 @@ export default function App() {
 
   function escolherImpressora(v: string) {
     setMinha(v)
+    if (perfis?.semPlaca[v]?.includes(placa)) setPlaca("") // a Bambu não aceita essa placa nela
     limparIa()
   }
 
@@ -436,8 +441,8 @@ export default function App() {
 
   // O exemplo é sempre do bico e do material dele
   const project = useMemo(
-    () => arquivo && swapFilament({ ...arquivo, printer: isExample ? "" : minha, nozzle: isExample ? "" : meuBico, material: isExample ? "" : material }, perfis, minha),
-    [arquivo, isExample, meuBico, material, perfis, minha]
+    () => arquivo && (isExample ? arquivo : swapPlate(swapFilament({ ...arquivo, printer: minha, nozzle: meuBico, material, plate: placa, noPlates: perfis?.semPlaca[minha] }, perfis, minha), perfis)),
+    [arquivo, isExample, meuBico, material, placa, perfis, minha]
   )
   const lido = useMemo(() => (project ? detect(project) : null), [project])
   // O exemplo é sempre da impressora dele: não faz sentido avisar para trocar.
@@ -451,6 +456,7 @@ export default function App() {
     ? undefined
     : !minha ? ["fPrinter", "Selecione a sua impressora"]
     : !meuBico ? ["fBico", "Selecione o bico"]
+    : !placa ? ["fPlaca", "Selecione a placa da mesa"]
     : !uso ? ["uso-decorar", "Conte para que serve a peça"]
     : uso === "outro" && !usoTexto.trim() ? ["fUso", "Escreva para que serve a peça"]
     : !marca ? ["fBrand", "Selecione a marca do filamento"]
@@ -458,19 +464,20 @@ export default function App() {
     : undefined
   const usoDito = uso === "outro" ? usoTexto.trim() : ""
   const summary = useMemo(
-    () => (ia && base ? buildSummary(base, { printer: impressora, brand: marca || BRANDS[0], use: usoDito || usoAtual?.summary || "" }, fileName, { pieces: pecas, applied: auto.items, warnings: auto.warnings, rules: RULES }) : ""),
+    () => (ia && base ? buildSummary(base, { printer: impressora, brand: marca || "Multifila", use: usoDito || usoAtual?.summary || "" }, fileName, { pieces: pecas, applied: auto.items, warnings: auto.warnings, rules: RULES }) : ""),
     [ia, base, impressora, marca, usoAtual, usoDito, fileName, pecas, auto]
   )
   // O que fica à vista antes da IA: sem os ajustes do Fatiô, que só aparecem no Conferir
   const previa = useMemo(
-    () => (ia && project ? buildSummary(project, { printer: impressora, brand: marca || BRANDS[0], use: usoDito || usoAtual?.summary || "" }, fileName, { pieces: pecas, applied: [], warnings: [], rules: RULES }) : ""),
+    () => (ia && project ? buildSummary(project, { printer: impressora, brand: marca || "Multifila", use: usoDito || usoAtual?.summary || "" }, fileName, { pieces: pecas, applied: [], warnings: [], rules: RULES }) : ""),
     [ia, project, impressora, marca, usoAtual, usoDito, fileName, pecas]
   )
   const imagens = useMemo(() => arquivo?.thumbs.map((b) => URL.createObjectURL(b)) ?? [], [arquivo])
   useEffect(() => () => imagens.forEach((u) => URL.revokeObjectURL(u)), [imagens])
 
   const marcadas = linhas?.filter((l) => l.on) ?? []
-  const podeBaixar = marcadas.length > 0 || !!project?.swapped // trocar o material já é uma mudança
+  const trocou = !!(project?.swapped || project?.plateFrom) // trocar o material ou a placa já é uma mudança
+  const podeBaixar = marcadas.length > 0 || trocou
   const comAjusteProprio = marcadas.filter((l) => l.conflicts.length > 0)
   const iaAtual = IAS.find((a) => a.nome === iaNome)!
 
@@ -555,6 +562,7 @@ export default function App() {
     setUso("")
     setUsoTexto("")
     setMaterial("")
+    setPlaca("")
     setMinha("")
     setMeuBico("")
     setMarca("")
@@ -945,7 +953,7 @@ export default function App() {
                 >
                   {!project || !ia ? (
                     <m.section key="peca" aria-labelledby="s1" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className={cn("grid flex-1 auto-rows-max content-start gap-4 px-4 pt-1 pb-4 sm:px-6 lg:gap-5 lg:overflow-y-auto lg:py-5 lg:[align-content:safe_center]", COLUNA)}>
+                      <div className={cn("grid flex-1 auto-rows-max content-start gap-4 px-4 pt-1 pb-4 sm:px-6 lg:overflow-y-auto lg:py-2 lg:[align-content:safe_center]", COLUNA)}>
                         <h2 id="s1" ref={headingRef} tabIndex={-1} className={cn(TITULO, "max-lg:sr-only")}>Conte sobre a impressão</h2>
                         {project && <div className="flex items-center gap-2 lg:hidden">
                           <span className="grid min-w-0 flex-1">
@@ -975,6 +983,15 @@ export default function App() {
                               </NativeSelect>
                             </Field>
                             </div>
+                            <Field className="gap-2 sm:col-span-full">
+                              <Label htmlFor="fPlaca" className="text-base font-medium">Placa da mesa</Label>
+                              <NativeSelect id="fPlaca" value={placa} onChange={(e) => { setPlaca(e.target.value); limparIa() }} className={CAMPO}>
+                                <option value="" disabled>Selecione</option>
+                                {PLACAS.filter(([n]) => !perfis?.semPlaca[minha]?.includes(n)).map(([n, dica]) => (
+                                  <option key={n} value={n}>{PLATES[n].nome} ({dica})</option>
+                                ))}
+                              </NativeSelect>
+                            </Field>
                           <div className="grid gap-x-2 gap-y-4 max-sm:order-last min-[390px]:grid-cols-[1fr_7.5rem] sm:contents">
                           <Field className="gap-2">
                             <Label htmlFor="fBrand" className="text-base font-medium">Marca do filamento</Label>
@@ -998,9 +1015,9 @@ export default function App() {
                         </div>}
                         <fieldset>
                           <legend className="mb-2 text-base font-medium">Para que serve a peça?</legend>
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
                             {USES.map((u) => (
-                              <label key={u.id} className={cn(OPCAO, "last:col-span-full")}>
+                              <label key={u.id} className={cn(OPCAO, "max-lg:last:col-span-full lg:col-span-2 lg:nth-[n+4]:col-span-3")}>
                                 <input type="radio" id={`uso-${u.id}`} name="uso" value={u.id} aria-label={u.label} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
                                 {u.id === "outro" && uso === "outro" ? (
                                   // O próprio botão vira o campo de escrever
@@ -1117,17 +1134,18 @@ export default function App() {
                     <m.section key="conferir" aria-labelledby="s4" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
                       <div className={cn("flex-1 px-4 pt-1 pb-4 sm:px-6 lg:overflow-y-auto lg:py-6", COLUNA)}>
                         <h2 id="s4" ref={headingRef} tabIndex={-1} className={TITULO}>
-                          {downloaded ? "Arquivo baixado." : linhas.length ? "Confira e escolha o que fica" : project?.swapped ? "O material já foi trocado." : "Já está bem ajustado."}
+                          {downloaded ? "Arquivo baixado." : linhas.length ? "Confira e escolha o que fica" : project?.swapped ? "O material já foi trocado." : trocou ? "A placa já foi trocada." : "Já está bem ajustado."}
                         </h2>
                         <p className="mt-1.5 text-muted-foreground">
                           {downloaded
                             ? auto.swap ? "Antes de fatiar, siga o aviso abaixo." : "Agora abra no Bambu Studio e clique em fatiar."
                             : linhas.length
                               ? `Fatiô e ${isExample ? "a IA do exemplo" : "sua IA"} sugeriram ${linhas.length === 1 ? "1 mudança" : `${linhas.length} mudanças`}.`
-                              : project?.swapped
+                              : trocou
                                 ? "Fora isso, o Fatiô e a sua IA não encontraram nada para mudar."
                                 : "O Fatiô e a sua IA não encontraram nada para mudar. Pode usar o seu arquivo como está."}
                           {project?.swapped && !downloaded && ` Já trocamos o material do arquivo, de ${project.swapped} para ${material}.`}
+                          {project?.plateFrom && !downloaded && ` Já deixamos o arquivo na placa ${PLATES[placa].nome}.`}
                         </p>
                         {auto.swap && <Aviso>{auto.swap}</Aviso>}
                         {auto.warnings.map((w) => <Aviso key={w}>{w}</Aviso>)}
@@ -1195,7 +1213,7 @@ export default function App() {
                         )}
                       </div>
                       <div className={RODAPE}>
-                        {isExample || (!linhas.length && !project?.swapped) ? (
+                        {isExample || (!linhas.length && !trocou) ? (
                           <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={recomecar}>
                             <UploadSimple weight="bold" />
                             {isExample ? "Agora com o meu arquivo" : "Otimizar outro arquivo"}
@@ -1204,7 +1222,7 @@ export default function App() {
                           <>
                             <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={download} disabled={busy || !podeBaixar}>
                               {busy ? <CircleNotch weight="bold" className="animate-spin" /> : <DownloadSimple weight="bold" />}
-                              {busy ? "Gerando…" : !podeBaixar ? "Marque pelo menos uma mudança" : downloaded ? "Baixar de novo" : !marcadas.length ? `Baixar em ${material}` : marcadas.length === 1 ? "Baixar com 1 mudança" : `Baixar com ${marcadas.length} mudanças`}
+                              {busy ? "Gerando…" : !podeBaixar ? "Marque pelo menos uma mudança" : downloaded ? "Baixar de novo" : !marcadas.length ? (project?.swapped ? `Baixar em ${material}` : "Baixar com a placa trocada") : marcadas.length === 1 ? "Baixar com 1 mudança" : `Baixar com ${marcadas.length} mudanças`}
                             </Button>
                             <LinkAcao className="mx-auto -mb-1.5 block" onClick={recomecar}>Otimizar outro arquivo</LinkAcao>
                           </>
