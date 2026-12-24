@@ -215,10 +215,10 @@
   }
 }
 
-/* Ferramenta no computador: a base de tudo (rem) cresce de leve com a largura da janela: 16px no
+/* No computador, a base de tudo (rem) cresce de leve com a largura da janela: 16px no
    MacBook, 17 em 1692px, 18 em 1920px e 20 em 2560px. Mais que isso ficou exagerado. */
 @media (min-width: 1024px) {
-  html.escala {
+  html {
     font-size: clamp(100%, calc(100% + (100vw - 1440px) * 0.0036), 125%);
   }
 }

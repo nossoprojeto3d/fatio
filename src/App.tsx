@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m, useReducedMotion } from "motion/react"
 import { toast } from "sonner"
 import {
@@ -202,27 +202,35 @@ function LinkAcao({ onClick, className, children }: { onClick: () => void; class
 /** Traz o erro para a vista quando ele aparece: no celular a tela pode estar rolada. */
 const mostrar = (e: HTMLElement | null) => e?.scrollIntoView({ block: "center" })
 
-/** Enquanto a ferramenta está na tela, letras, campos e botões crescem com a janela (`.escala` no index.css). */
-function Escala() {
-  useLayoutEffect(() => {
-    document.documentElement.classList.add("escala")
-    return () => document.documentElement.classList.remove("escala")
-  }, [])
-  return null
-}
-
-/** Os passos, em linha (computador; no celular são as barrinhas). */
-function Etapas({ nomes, atual }: { nomes: string[]; atual: number }) {
+/** Os passos: com nome no computador, em barrinhas no celular. Os já feitos levam de volta. */
+function Etapas({ nomes, atual, onVoltar }: { nomes: string[]; atual: number; onVoltar: (passo: number) => void }) {
   return (
-    <ol className={cn("flex shrink-0 gap-x-4 border-b border-hairline py-3.5 max-lg:hidden", COLUNA)}>
-      {nomes.map((nome, i) => (
-        <li key={nome} aria-current={atual === i + 1 ? "step" : undefined} className={cn("flex items-center gap-2 text-sm", atual === i + 1 ? "font-medium" : "text-muted-foreground")}>
-          <span className={cn("grid size-6 place-items-center rounded-full border text-xs font-semibold", atual === i + 1 ? "border-primary bg-primary text-primary-foreground" : atual > i + 1 ? "border-primary text-primary-ink" : "border-input")}>
-            {atual > i + 1 ? <Check weight="bold" aria-label="Feito" /> : i + 1}
-          </span>
-          {nome}
-        </li>
-      ))}
+    <ol className={cn("flex shrink-0 gap-x-1.5 px-4 sm:px-6 lg:gap-x-4 lg:border-b lg:border-hairline lg:py-2", COLUNA)}>
+      {nomes.map((nome, i) => {
+        const n = i + 1
+        const conteudo = (
+          <>
+            <span className={cn("h-1 flex-1 rounded-full lg:hidden", atual >= n ? "bg-primary" : "bg-input")} />
+            <span className={cn("grid size-6 place-items-center rounded-full border text-xs font-semibold max-lg:hidden", atual === n ? "border-primary bg-primary text-primary-foreground" : atual > n ? "border-primary text-primary-ink" : "border-input")}>
+              {atual > n ? <Check weight="bold" aria-hidden="true" /> : n}
+            </span>
+            <span className="max-lg:sr-only">{nome}</span>
+          </>
+        )
+        // No celular a barrinha é fina: a área de toque passa dela, para cima e para baixo
+        const base = "flex w-full items-center gap-2 rounded text-sm max-lg:-mb-3 max-lg:pt-4 max-lg:pb-5 lg:min-h-9"
+        return (
+          <li key={nome} aria-current={atual === n ? "step" : undefined} className="relative z-10 max-lg:flex-1">
+            {atual > n ? (
+              <button type="button" aria-label={`Voltar para ${nome}`} onClick={() => onVoltar(n)} className={cn(base, "cursor-pointer text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:hover:underline lg:hover:underline-offset-4")}>
+                {conteudo}
+              </button>
+            ) : (
+              <span className={cn(base, atual === n ? "font-medium" : "text-muted-foreground")}>{conteudo}</span>
+            )}
+          </li>
+        )
+      })}
     </ol>
   )
 }
@@ -590,7 +598,6 @@ export default function App() {
       track("resumo_copiado")
       track("clique_externo", { destino: iaAtual.destino })
       await copia
-      responder()
     } catch {
       setCopiado(false)
       setInteiro(true)
@@ -693,7 +700,7 @@ export default function App() {
         <div className="grain relative min-h-dvh overflow-x-clip">
           {/* Navegação flutuante */}
           <header className="fixed inset-x-0 top-3 z-40 px-3 sm:top-4">
-            <div className={cn("mx-auto flex h-14 items-center justify-between gap-3 rounded-2xl border border-hairline-strong bg-background/70 px-3 shadow-[0_10px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:px-4", tela === "home" && "max-w-6xl")}>
+            <div className="flex h-14 items-center justify-between gap-3 rounded-2xl border border-hairline-strong bg-background/70 px-3 shadow-[0_10px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:px-4">
               <div className="flex min-w-0 items-center gap-1">
                 {tela === "ferramenta" && (
                   <Button variant="ghost" size="icon" className="-ml-1 shrink-0 text-muted-foreground hover:text-foreground" onClick={() => (passo > 1 ? history.back() : voltarHome())} aria-label="Voltar">
@@ -777,7 +784,7 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.7, delay: 0.7, ease: EASE }}
                   aria-label="Como funciona"
-                  className="grid max-w-[520px] grid-cols-3 gap-2 pt-2"
+                  className="grid max-w-[32.5rem] grid-cols-3 gap-2 pt-2"
                 >
                   {([
                     [FileArrowUp, "Envie o .3mf"],
@@ -813,7 +820,6 @@ export default function App() {
           <m.div key="ferramenta" initial={{ opacity: 0, y: reduce ? 0 : 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: EASE }}>
           {/* Ferramenta: quatro passos com a peça à vista; os ajustes só aparecem depois da resposta da IA */}
           <main ref={toolRef} aria-label="Ferramenta" className="flex h-dvh flex-col px-3 pt-21 pb-3 sm:pt-22 lg:pt-24 lg:pb-6">
-            <Escala />
             <p role="status" aria-live="polite" className="sr-only">
               {statusText}
             </p>
@@ -874,13 +880,8 @@ export default function App() {
 
                 {/* A tarefa do passo. No celular, o painel sobe por cima da peça. */}
                 <div className="relative flex min-w-0 flex-1 flex-col bg-card max-lg:-mt-5 max-lg:rounded-t-3xl lg:min-h-0">
-                <div aria-hidden="true" className="flex gap-1.5 px-4 pt-4 sm:px-6 lg:hidden">
-                  {etapas.map((nome, i) => (
-                    <span key={nome} className={cn("h-1 flex-1 rounded-full", passo >= i + 1 ? "bg-primary" : "bg-input")} />
-                  ))}
-                </div>
                 {/* Fora da troca de passo: as etapas não saem do lugar */}
-                <Etapas nomes={etapas} atual={passo} />
+                <Etapas nomes={etapas} atual={passo} onVoltar={(n) => history.go(n - passo)} />
                 <AnimatePresence
                   mode="wait"
                   initial={false}
