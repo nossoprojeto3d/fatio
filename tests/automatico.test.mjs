@@ -166,3 +166,19 @@ test("a IA não tira sozinha a proteção que a medida pede", () => {
   assert.equal(risky(ch("brim_width", "5", "8"), [{ key: "brim_width" }]), false)
   assert.equal(risky(ch("brim_width", "5", "2"), [{ key: "brim_width" }]), true)
 })
+
+test("arquivo de outra impressora: avisa como trocar sem perder os ajustes", async () => {
+  const { p, pecas } = await exemplo()
+  const avisos = (printer) => autoAdjust(p, "forca", pecas, printer); const texto = (printer) => avisos(printer).swap + avisos(printer).warnings.join()
+  assert.match(texto("Bambu Lab P1S"), /feito para a A1\. .*para P1S .*"Usar valor modificado"/)
+  assert.doesNotMatch(texto("Bambu Lab A1"), /feito para/)
+  assert.doesNotMatch(texto(), /feito para/)
+  p.cfg.printer_model = undefined // sem o modelo, o nome do perfil traz o bico junto
+  assert.doesNotMatch(texto("Bambu Lab A1"), /feito para/)
+  p.cfg.filament_type = ["ABS"]
+  assert.match(texto("Bambu Lab A1"), /empenar/)
+  assert.doesNotMatch(texto("Bambu Lab P1S"), /empenar/)
+  const s = buildSummary(p, { printer: "Bambu Lab P1S", brand: "x", use: "x", notes: "" }, "a.3mf")
+  assert.match(s, /Impressora: Bambu Lab P1S/)
+  assert.match(s, /feito para Bambu Lab A1/)
+})

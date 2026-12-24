@@ -14,8 +14,11 @@ const list = v => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [
 const num = v => parseFloat(list(v)[0]);
 const PLATES = { 'Cool Plate': 'cool_plate_temp', 'Engineering Plate': 'eng_plate_temp', 'High Temp Plate': 'hot_plate_temp', 'Textured PEI Plate': 'textured_plate_temp', 'Supertack Plate': 'supertack_plate_temp' };
 
-/** pieces é o resultado de analyze(), ou null quando não deu para medir a peça. */
-function autoAdjust(p, use, pieces) {
+const model = v => String(v || '').replace(/\s+\d\.\d+ nozzle.*$/, '').trim();
+const short = v => model(v).replace('Bambu Lab ', '');
+
+/** pieces é o resultado de analyze(), ou null quando não deu para medir a peça. printer é a impressora da pessoa, se não for a do arquivo. */
+function autoAdjust(p, use, pieces, printer) {
   const c = p.cfg, out = [], warnings = [];
   const add = (chave, valor, titulo, motivo) => { if (chave in c) out.push({ chave, valor, titulo, motivo }); };
   const nozzle = num(c.nozzle_diameter) || 0.4, looks = use === 'decorar' || use === 'vender';
@@ -72,14 +75,17 @@ function autoAdjust(p, use, pieces) {
   }
   const plate = PLATES[c.curr_bed_type];
   if (plate && list(c[plate]).some(t => Number(t) === 0)) warnings.push('A mesa escolhida no projeto não é indicada para este filamento. Troque o tipo de mesa no Bambu Studio.');
-  if (types.some(t => /^(ABS|ASA|PC|PA)\b/.test(t)) && /\b(A1|A1 mini|P1P|A2L)$/.test(String(c.printer_model))) warnings.push(types.join(' e ') + ' costuma empenar em impressora aberta. O ideal é uma impressora fechada.');
+  if (types.some(t => /^(ABS|ASA|PC|PA)\b/.test(t)) && /\b(A1|A1 mini|P1P|A2L)$/.test(model(printer || c.printer_model))) warnings.push(types.join(' e ') + ' costuma empenar em impressora aberta. O ideal é uma impressora fechada.');
   if (p.fixedLayers && looks) warnings.push('O projeto tem altura de camada própria, pausa ou troca de cor por altura. Por isso não mexi nas camadas.');
 
   const items = evaluateChanges(p, out)
     .map((r, i) => ({ ...r, title: out[i].titulo }))
     // Se todas as peças têm valor próprio nesta chave, a mudança não teria efeito nenhum.
     .filter(r => r.status === 'change' && !(p.objects.length && r.conflicts.length === p.objects.length));
-  return { items, warnings };
+  // Ao trocar a impressora, o Bambu Studio pergunta o que fazer com os valores alterados: descartar perderia os ajustes.
+  const made = model(c.printer_model || c.printer_settings_id);
+  const swap = printer && made && model(printer) !== made ? 'Este arquivo foi feito para a ' + short(made) + '. No Bambu Studio, troque a impressora para ' + short(printer) + ' antes de fatiar' + (items.length ? ' e escolha "Usar valor modificado" para manter os ajustes.' : '.') : '';
+  return { items, warnings, swap };
 }
 
 /** Marca as sugestões da IA que tirariam uma proteção que a medida da peça pede. Elas chegam desmarcadas (risky). */

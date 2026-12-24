@@ -53,7 +53,11 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
 - Impressora de dois bicos tem mais de uma posição por filamento; `filament_self_index` diz de quem é cada uma. Testado só com projeto simulado, falta um arquivo real de H2D ou X2D.
 - `rectilinear` não existe no preenchimento do Bambu Studio (ele fatia como cubic, sem avisar): gravamos `zig-zag`. Antes de aceitar um nome novo, confira em `PrintConfig.cpp` do BambuStudio.
 - O fatiamento antigo (G-code, md5, relação e dados em `slice_info.config`) sai do arquivo ajustado, para ninguém imprimir a versão velha. O `custom_gcode_per_layer.xml` fica: são as pausas e trocas de cor da pessoa.
-- Impressora, bico e filamento do resumo são os do arquivo, mesmo fora das listas da tela. Nunca volte a usar o valor anterior do formulário no lugar: a IA recebia a impressora errada.
+- Bico e filamento do resumo são os do arquivo, mesmo fora das listas da tela.
+- **"Sua impressora"** (campo fixo, escolhido pelo Junior em 23/12/2026) vem com a do arquivo e, depois que a pessoa escolhe, fica guardada em `minhaImpressora` dentro de `ajuste3mf.prefs`. O `printer` antigo das preferências não vale: era gravado sem ninguém escolher, e a IA recebia a impressora errada. Descartadas: tocar no nome (quem não sabe não descobre) e perguntar antes do primeiro arquivo.
+  - Se for diferente da do arquivo, só avisa, não converte: o 3MF traz os comandos da máquina. O aviso ocupa o lugar de "clique em fatiar".
+  - Ao trocar a impressora, o Bambu Studio abre uma janela e "Descartar valor modificado" apaga os ajustes; por isso o aviso manda escolher "Usar valor modificado" (visto no código dele, `Tab.cpp` e `UnsavedChangesDialog.cpp`, e na tradução da versão 2.9; falta ver na tela).
+  - Impressora nova da Bambu: acrescente em `IMPRESSORAS` no `App.tsx`, com o nome de `printer_model`.
 - O input de arquivo não tem `accept` de propósito (o iPhone poderia bloquear o .3mf), e os campos têm 16px até 1024px (senão o iPhone dá zoom).
 - Objetivo do app (Junior, 23/12/2026): quem não sabe fatiar entra com o arquivo e sai com ele pronto, sem sair do Fatiô e **sem nenhum custo para nós** (nada de IA paga por nós nem servidor).
 - **Modo automático** (direção A "Já sai pronto", escolhida pelo Junior em 23/12/2026). Descartadas: B, três perguntas em telas separadas (cansa quem volta sempre); C, peça em 3D com pontos (pesa no celular simples).
@@ -71,7 +75,7 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
   - Se a IA tirar uma proteção que a medida pede (suporte com parte no ar, borda de peça alta), a mudança chega desmarcada e com aviso (`guardAi` em `automatico.js`).
   - Teste com IA real no presépio: 2 ajustes do Fatiô mantidos e 11 somados, todos dentro dos limites. A resposta varia, e algumas fontes foram anúncios de loja: por isso a pessoa confere antes de baixar.
   - Conexão automática com a IA descartada: chave de API é cobrada à parte e difícil para iniciante, e IA paga por nós tem custo.
-- Tela enxuta (23/12/2026): saíram a barra de etapas e os campos impressora, bico, AMS, filamento e prioridade: o que importa vem do arquivo. Marca e "O que você quer melhorar?" ficam só na tela da IA. A preferência antiga guardada no navegador é mantida inteira; só `brand` é regravada.
+- Tela enxuta (23/12/2026): saíram a barra de etapas e os campos bico, AMS, filamento e prioridade: o que importa vem do arquivo. Marca e "O que você quer melhorar?" ficam só na tela da IA. A preferência antiga guardada no navegador é mantida inteira; só `brand` e `minhaImpressora` são gravadas.
 - Aviso flutuante só para erro. O resto aparece no próprio título, porque o aviso cobria o topo no celular.
 - No navegador de dentro do Instagram e do Facebook aparece um aviso para abrir no navegador, porque o download pode falhar lá. Falta testar num celular de verdade.
 - Toda chave alterada precisa entrar em `different_settings_to_system` (posição 0 para processo, uma por filamento, última para impressora). Sem isso, o Bambu Studio volta a chave para o valor do perfil do sistema ao abrir o projeto. Ao adicionar uma chave de filamento, inclua em `FILAMENT_KEYS` no `threemf.js`.
@@ -90,7 +94,7 @@ Usado pelo `/conferir-site` com `npm run dev`, no celular (390px) e no desktop (
 1. O app abre sem erros no console e a cena 3D da home anima.
 2. "Ver um exemplo" mostra 3 ajustes e o botão "Agora com o meu arquivo".
 3. Enviar um `.3mf` de teste. Se não houver na máquina, pergunte ao usuário qual usar. Aparecem miniatura, impressora, bico, filamento e os ajustes.
-4. Trocar "Para que serve a peça?" refaz a lista na hora. Desmarcar um ajuste muda a contagem, e o arquivo baixado mantém o valor original dele; sem nenhum marcado, o botão trava.
+4. Trocar "Sua impressora" mostra o aviso embaixo do título, e voltar para a do arquivo tira. Trocar "Para que serve a peça?" refaz a lista na hora. Desmarcar um ajuste muda a contagem, e o arquivo baixado mantém o valor original dele; sem nenhum marcado, o botão trava.
 5. Baixar: o título vira "Arquivo baixado." e o `-ajustado.3mf` abre com os valores mostrados.
 6. "Refinar com a minha IA": copiar o resumo, colar um JSON com uma chave fora da faixa (aparece ignorada), desmarcar um ajuste e baixar. O arquivo sai com o automático mais o que foi marcado.
 7. Enviar um arquivo que não é 3MF mostra o erro na tela.

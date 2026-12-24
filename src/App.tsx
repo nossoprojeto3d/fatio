@@ -47,6 +47,7 @@ const LOGO = import.meta.env.BASE_URL + "logo.png"
 const INSTAGRAM = "https://instagram.com/nossoprojeto3d"
 
 const BRANDS = ["Multifila", "Voolt3D", "Bambu Lab", "3D Lab", "Polymaker", "eSun", "Sunlu", "Creality", "Elegoo", "Overture", "Hatchbox", "Prusament", "Anycubic", "Outros"]
+const IMPRESSORAS = ["A1", "A1 mini", "A2L", "P1P", "P1S", "P2S", "X1 Carbon", "X1E", "X2D", "H2S", "H2D", "H2D Pro", "H2C"].map((n) => "Bambu Lab " + n)
 const PREFS_KEY = "ajuste3mf.prefs"
 const IAS = [
   { nome: "Claude", href: "https://claude.ai/new", destino: "claude.ai" },
@@ -77,6 +78,12 @@ function lerMarca() {
   const marca = String(lerPrefs().brand ?? "")
   if (marca === "Volt3D") return "Voolt3D" // nome antigo, escrito errado
   return BRANDS.includes(marca) ? marca : BRANDS[0]
+}
+
+/** A impressora que a pessoa escolheu aqui. Não usa o "printer" antigo das preferências: ele era gravado sem ninguém escolher. */
+function lerImpressora() {
+  const nome = String(lerPrefs().minhaImpressora ?? "")
+  return IMPRESSORAS.includes(nome) ? nome : ""
 }
 
 /** Mede as peças fora da tela principal, para não travar. Avisa até duas vezes: as medidas e, depois, a posição melhor.
@@ -129,6 +136,15 @@ function Acoes({ children }: { children: ReactNode }) {
     <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-card px-4 py-3 sm:px-6 lg:px-7">
       {children}
     </div>
+  )
+}
+
+function Aviso({ children }: { children: ReactNode }) {
+  return (
+    <p className="mt-2 flex items-start gap-2.5 rounded-xl bg-warn-bg px-3.5 py-3 text-[15px] leading-snug text-warn">
+      <Warning weight="duotone" className="mt-0.5 size-5 shrink-0" />
+      {children}
+    </p>
   )
 }
 
@@ -186,6 +202,7 @@ export default function App() {
   const [fileError, setFileError] = useState("")
   const [dragOver, setDragOver] = useState(false)
   const [marca, setMarca] = useState(lerMarca)
+  const [minha, setMinha] = useState(lerImpressora)
   const [notas, setNotas] = useState("")
   const [uso, setUso] = useState<UseId>("decorar")
   const [pecas, setPecas] = useState<Peca[] | null>(null)
@@ -224,13 +241,23 @@ export default function App() {
     window.scrollTo({ top: 0 })
   }, [tela])
 
-  function escolherMarca(v: string) {
-    setMarca(v)
+  function guardarPref(nova: Record<string, string>) {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ ...lerPrefs(), brand: v }))
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ ...lerPrefs(), ...nova }))
     } catch {
       /* sem armazenamento */
     }
+  }
+
+  function escolherMarca(v: string) {
+    setMarca(v)
+    guardarPref({ brand: v })
+  }
+
+  function escolherImpressora(v: string) {
+    setMinha(v)
+    guardarPref({ minhaImpressora: v })
+    limparIa()
   }
 
   // Arrastar um .3mf para qualquer lugar da página abre o arquivo.
@@ -273,13 +300,15 @@ export default function App() {
   }, [])
 
   const lido = useMemo(() => (project ? detect(project) : null), [project])
-  const auto = useMemo(() => (project && !medindo ? autoAdjust(project, uso, pecas) : { items: [], warnings: [] }), [project, medindo, uso, pecas])
+  // O exemplo é sempre da impressora dele: não faz sentido avisar para trocar.
+  const impressora = (!isExample && minha) || lido?.printer || ""
+  const auto = useMemo(() => (project && !medindo ? autoAdjust(project, uso, pecas, impressora) : { items: [], warnings: [], swap: "" }), [project, medindo, uso, pecas, impressora])
   const ativos = useMemo(() => auto.items.filter((it) => !fora.includes(it.key)), [auto, fora])
   // A IA parte do projeto já ajustado e recebe o que o Fatiô mediu, fez e avisou, para somar por cima.
   const base = useMemo(() => (project ? applyChanges(project, ativos) : null), [project, ativos])
   const summary = useMemo(
-    () => (ia && base ? buildSummary(base, { brand: marca, use: USES.find((u) => u.id === uso)!.summary, notes: notas }, fileName, { pieces: pecas, applied: ativos, refused: auto.items.filter((it) => fora.includes(it.key)), warnings: auto.warnings }) : ""),
-    [ia, base, marca, uso, notas, fileName, pecas, ativos, auto, fora]
+    () => (ia && base ? buildSummary(base, { printer: impressora, brand: marca, use: USES.find((u) => u.id === uso)!.summary, notes: notas }, fileName, { pieces: pecas, applied: ativos, refused: auto.items.filter((it) => fora.includes(it.key)), warnings: auto.warnings }) : ""),
+    [ia, base, impressora, marca, uso, notas, fileName, pecas, ativos, auto, fora]
   )
   const miniatura = useMemo(() => (project?.thumb ? URL.createObjectURL(project.thumb) : ""), [project])
   useEffect(() => () => URL.revokeObjectURL(miniatura), [miniatura])
@@ -692,7 +721,7 @@ export default function App() {
                 {/* A peça e para que ela serve */}
                 <section aria-label="Sua peça" className={cn("grid shrink-0 content-start gap-4 p-4 sm:p-6 lg:w-[380px] lg:overflow-y-auto lg:border-r lg:border-hairline", ia && "max-lg:hidden")}>
                   <div className="flex items-center gap-3.5 lg:grid lg:gap-4">
-                    <span className="relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-[radial-gradient(circle_at_50%_55%,#4b4f58,#1b1c20_78%)] lg:h-[clamp(150px,30dvh,300px)] lg:w-full">
+                    <span className="relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-[radial-gradient(circle_at_50%_55%,#4b4f58,#1b1c20_78%)] lg:h-[clamp(140px,calc(46dvh-160px),300px)] lg:w-full">
                       {miniatura ? <img src={miniatura} alt="" className="absolute inset-0 size-full object-contain" /> : <Cube weight="duotone" className="size-10 text-primary-ink lg:size-16" />}
                     </span>
                     <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -707,6 +736,16 @@ export default function App() {
                       </Button>
                     </span>
                   </div>
+                  {!ia && !isExample && (
+                    <Field orientation="horizontal" className="gap-3">
+                      <Label htmlFor="fPrinter" className="shrink-0 text-base font-medium">Sua impressora</Label>
+                      <NativeSelect id="fPrinter" value={impressora} onChange={(e) => escolherImpressora(e.target.value)} className="h-11 w-full rounded-xl bg-background/60 text-base dark:bg-background/60">
+                        {[...new Set([lido?.printer ?? "", ...IMPRESSORAS])].map((n) => (
+                          <option key={n} value={n}>{n.replace("Bambu Lab ", "") || "Escolha"}</option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
                   {!ia && (
                     <fieldset>
                       <legend className="mb-2.5 font-medium">Para que serve a peça?</legend>
@@ -747,11 +786,14 @@ export default function App() {
                         ) : (
                           <>
                             <h2 id="s1" ref={headingRef} tabIndex={-1} className="text-[26px] leading-tight font-semibold tracking-[-0.03em] outline-none lg:text-[34px]">
-                              {downloaded ? "Arquivo baixado." : !auto.items.length ? (auto.warnings.length ? "As configurações estão boas." : "Já está bem ajustado.") : ativos.length ? `Pronto. ${ativos.length === 1 ? "Fizemos 1 ajuste" : `Fizemos ${ativos.length} ajustes`}.` : "Nenhum ajuste marcado."}
+                              {downloaded ? "Arquivo baixado." : !auto.items.length ? (auto.warnings.length || auto.swap ? "As configurações estão boas." : "Já está bem ajustado.") : ativos.length ? `Pronto. ${ativos.length === 1 ? "Fizemos 1 ajuste" : `Fizemos ${ativos.length} ajustes`}.` : "Nenhum ajuste marcado."}
                             </h2>
+                            {/* De outra impressora: o aviso toma o lugar do "clique em fatiar", que aqui estaria errado */}
+                            {auto.swap ? <Aviso>{auto.swap}</Aviso> : (
                             <p className="mt-1.5 text-muted-foreground lg:text-[17px]">
                               {downloaded ? "Agora abra no Bambu Studio e clique em fatiar." : !auto.items.length ? (auto.warnings.length ? "Não mudamos nada, mas veja o aviso antes de imprimir." : "Não achamos nada para mudar. Pode usar o seu arquivo como está.") : ativos.length ? "Baixe, abra no Bambu Studio e clique em fatiar." : "Marque pelo menos um para baixar."}
                             </p>
+                            )}
                             <ul className="mt-3 divide-y divide-hairline">
                               {auto.items.map((it) => {
                                 const ligado = !fora.includes(it.key)
@@ -787,12 +829,7 @@ export default function App() {
                                 )
                               })}
                             </ul>
-                            {auto.warnings.map((w) => (
-                              <p key={w} className="mt-2 flex items-start gap-2.5 rounded-xl bg-warn-bg px-3.5 py-3 text-[15px] leading-snug text-warn">
-                                <Warning weight="duotone" className="mt-0.5 size-5 shrink-0" />
-                                {w}
-                              </p>
-                            ))}
+                            {auto.warnings.map((w) => <Aviso key={w}>{w}</Aviso>)}
                           </>
                         )}
                       </div>
@@ -820,7 +857,7 @@ export default function App() {
                     <m.section key="ia" aria-labelledby="s2" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
                       <div className="grid flex-1 content-start gap-5 p-4 sm:p-6 lg:overflow-y-auto lg:p-8">
                         <h2 id="s2" ref={headingRef} tabIndex={-1} className="text-[26px] leading-tight font-semibold tracking-[-0.03em] outline-none">
-                          {downloaded ? "Arquivo baixado. Abra no Bambu Studio e clique em fatiar." : applied ? "Confira o que a IA sugeriu" : "Refinar com a sua IA"}
+                          {downloaded ? (auto.swap ? "Arquivo baixado." : "Arquivo baixado. Abra no Bambu Studio e clique em fatiar.") : applied ? "Confira o que a IA sugeriu" : "Refinar com a sua IA"}
                         </h2>
                         {!applied ? (
                           <>
@@ -873,6 +910,7 @@ export default function App() {
                           </>
                         ) : (
                           <div className="grid content-start gap-3">
+                            {auto.swap && <Aviso>{auto.swap}</Aviso>}
                             <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
                               <Badge className="tabular-nums">{counts.change + (counts.change === 1 ? " mudança nova" : " mudanças novas")}</Badge>
                               {counts.same > 0 && <Badge variant="secondary" className="tabular-nums">{counts.same + (counts.same === 1 ? " já estava assim" : " já estavam assim")}</Badge>}

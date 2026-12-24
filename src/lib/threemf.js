@@ -336,8 +336,9 @@ function buildSummary(p, f, fileName, found) {
   const d = detect(p), L = [];
   L.push('Preciso ajustar as configurações de um projeto do Bambu Studio antes de fatiar.');
   L.push('');
-  // Impressora e filamento vêm só do arquivo: a IA nunca pode receber outra máquina.
-  L.push('Impressora: ' + (d.printer || 'não informada') + ' | bico ' + (d.nozzle || '?') + ' mm');
+  // Vale a impressora do arquivo, a não ser que a pessoa tenha escolhido outra na tela.
+  L.push('Impressora: ' + (f.printer || d.printer || 'não informada') + ' | bico ' + (d.nozzle || '?') + ' mm');
+  if (f.printer && d.printer && f.printer !== d.printer) L.push('Atenção: o arquivo foi feito para ' + d.printer + ' e a pessoa vai trocar a impressora no Bambu Studio. Sugira valores que sirvam na ' + f.printer + '.');
   L.push('Marca do filamento: ' + (f.brand === 'Outros' ? 'não listada (use um perfil genérico e conservador)' : f.brand));
   L.push('Uso da peça: ' + f.use);
   if (f.notes) L.push('O que a pessoa quer melhorar: ' + f.notes);
