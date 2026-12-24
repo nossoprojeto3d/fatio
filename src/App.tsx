@@ -709,7 +709,6 @@ export default function App() {
                 <button type="button" onClick={loadExample} className="rounded px-2 py-2 text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
                   Ver um exemplo
                 </button>
-                <ParceiroLateral className="w-48 max-lg:hidden" />
               </div>
             ) : (
               <div
