@@ -720,7 +720,7 @@ export default function App() {
               </div>
               <nav aria-label="Atalhos" className="flex items-center gap-1">
                 {/* Em outra aba: aqui a pessoa pode estar no meio de um arquivo */}
-                {([["Calculadora", "calculadora", "calculadora"], ["Malha", "stl", "malha"]] as const).map(([nome, pasta, destino]) => (
+                {([["Calculadora", "calculadora", "calculadora"], ["Malha", "stl", "malha"], ["Dicas", "dicas", "dicas"]] as const).map(([nome, pasta, destino]) => (
                   <Button key={destino} asChild variant="ghost" className="h-9 gap-1 px-3 text-sm text-muted-foreground hover:text-foreground max-md:hidden">
                     <a href={`https://nossoprojeto3d.com.br/${pasta}/`} target="_blank" rel="noopener" onClick={() => track("clique_externo", { destino, local: "fatio_topo" })} aria-label={`${nome} (abre em outra aba)`}>
                       {nome}
