@@ -174,7 +174,7 @@ const isCreality = p => brandOf(detect(p).printer) === 'Creality';
 /** O programa em que a pessoa vai abrir o arquivo. */
 const slicer = p => (isCreality(p) ? 'Creality Print' : 'Bambu Studio');
 /** O arquivo é de outra marca: os comandos da máquina e os perfis não servem, e o programa dela não conhece a impressora do arquivo. */
-const otherBrand = (p, printer) => !!printer && !!p.cfg.printer_model && brandOf(p.cfg.printer_model) !== brandOf(printer);
+const otherBrand = (p, printer) => !!printer && !!p.cfg.printer_model && brandOf(detect(p).printer) !== brandOf(printer);
 /** A Creality chama de "organic" o suporte que a Bambu chama de "tree_organic"; com o nome errado ela usa o padrão, sem avisar. */
 const optionsOf = (p, spec) => (spec.key === 'support_style' && isCreality(p) ? spec.list.map(x => (x === 'tree_organic' ? 'organic' : x)) : spec.list);
 
@@ -345,7 +345,8 @@ function detect(p) {
   const c = p.cfg;
   const nz = Array.isArray(c.nozzle_diameter) ? c.nozzle_diameter[0] : c.nozzle_diameter;
   return {
-    printer: String(c.printer_model || c.printer_settings_id || ''),
+    // O Creality Print grava a linha SparkX sem a marca ("SPARKX i7").
+    printer: String(c.printer_model || c.printer_settings_id || '').replace(/^SPARKX\b/i, 'Creality $&'),
     nozzle: nz ? String(Number(nz)) : '',
     types: Array.isArray(c.filament_type) ? c.filament_type : (c.filament_type ? [c.filament_type] : []),
     names: Array.isArray(c.filament_settings_id) ? c.filament_settings_id : [],

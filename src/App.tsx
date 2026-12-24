@@ -51,12 +51,12 @@ const PLACAS = [["Textured PEI Plate", "áspera"], ["High Temp Plate", "PEI liso
 /** Creality: só entra modelo com temperatura máxima na ficha oficial. Bico menor que o normal, veja limitsFor em threemf.js. */
 const IMPRESSORAS: Record<string, string[]> = {
   "Bambu Lab": ["A1", "A1 mini", "A2L", "P1P", "P1S", "P2S", "X1 Carbon", "X1E", "X2D", "H2S", "H2D", "H2D Pro", "H2C"],
-  Creality: ["Ender-3 V3 SE", "Ender-3 V3 KE", "Ender-3 V3", "K1", "K1C", "K1 Max", "K1 SE", "Hi", "K2", "K2 Pro", "K2 Plus"],
+  Creality: ["Ender-3 V3 SE", "Ender-3 V3 KE", "Ender-3 V3", "K1", "K1C", "K1 Max", "K1 SE", "Hi", "K2", "K2 Pro", "K2 Plus", "SPARKX i7", "SPARKX i8"],
 }
 const MATERIAIS = ["PLA", "PETG", "TPU", "ABS", "ASA", "PC", "PA", "PLA-CF", "PETG-CF"]
 const BICOS = ["0.2", "0.4", "0.6", "0.8"]
 /** Os bicos que o Creality Print tem para cada modelo. */
-const bicosDe = (n: string) => (/Ender-3 V3 [SK]E$/.test(n) ? ["0.4"] : /Creality (K1|Ender)/.test(n) ? BICOS.slice(1) : BICOS)
+const bicosDe = (n: string) => (/Ender-3 V3 [SK]E$|SPARKX i8$/.test(n) ? ["0.4"] : /Creality (K1|Ender)/.test(n) ? BICOS.slice(1) : BICOS)
 /** A SuperTack é só da Bambu, e a Epóxi, só da Creality. Sem impressora escolhida, todas aparecem. */
 const placaServe = (impressora: string, n: string, perfis: Materiais | null) =>
   !impressora || (brandOf(impressora) === "Creality" ? n !== "Supertack Plate" : n !== "Epoxy Resin Plate" && !perfis?.semPlaca[impressora]?.includes(n))

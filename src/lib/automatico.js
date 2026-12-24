@@ -96,7 +96,7 @@ function autoAdjust(p, use, pieces, printer) {
     warnings.push('A placa ' + plate.nome + ' não é indicada para ' + (types.join(' e ') || 'este filamento') + ', e o ' + prog + ' pode não deixar fatiar.' + (good.length ? ' Use uma destas: ' + good.join(', ') + '.' : ''));
   }
   if (use === 'calor' && types.some(t => /^PLA/.test(t))) warnings.push('PLA entorta no sol e no calor, como dentro do carro. Prefira PETG ou, em impressora fechada, ASA.');
-  if (types.some(t => /^(ABS|ASA|PC|PA)\b/.test(t)) && /\b(A1|A1 mini|P1P|A2L|Ender-3 V3( SE| KE)?|K1 SE|Hi)$/.test(model(printer || c.printer_model))) warnings.push(types.join(' e ') + ' costuma empenar em impressora aberta. O ideal é uma impressora fechada.');
+  if (types.some(t => /^(ABS|ASA|PC|PA)\b/.test(t)) && /\b(A1|A1 mini|P1P|A2L|Ender-3 V3( SE| KE)?|K1 SE|Hi|SPARKX i[78])$/.test(model(printer || detect(p).printer))) warnings.push(types.join(' e ') + ' costuma empenar em impressora aberta. O ideal é uma impressora fechada.');
   if (p.fixedLayers && looks) warnings.push('O projeto tem altura de camada própria, pausa ou troca de cor por altura. Por isso não mexemos nas camadas.');
 
   const items = evaluateChanges(p, out)
@@ -104,7 +104,7 @@ function autoAdjust(p, use, pieces, printer) {
     // Se todas as peças têm valor próprio nesta chave, a mudança não teria efeito nenhum.
     .filter(r => r.status === 'change' && !(p.objects.length && r.conflicts.length === p.objects.length));
   // Ao trocar a impressora, o Bambu Studio pergunta o que fazer com os valores alterados: descartar perderia os ajustes.
-  const made = model(c.printer_model || c.printer_settings_id);
+  const made = model(detect(p).printer);
   const newPrinter = printer && made && model(printer) !== made ? model(printer) : '', newNozzle = otherNozzle(p) ? p.nozzle : '';
   const mm = v => String(+Number(v).toFixed(2)).replace('.', ',');
   const swapMachine = newPrinter || newNozzle

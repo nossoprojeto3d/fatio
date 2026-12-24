@@ -19,7 +19,7 @@ const QA: [string, string][] = [
   ],
   [
     "Serve para qual impressora?",
-    "Bambu Lab e Creality (Ender-3 V3, K1, Hi e K2). O arquivo precisa ser da mesma marca da sua impressora: se baixou um projeto de outra marca, abra no programa da sua, escolha a impressora e salve como projeto antes de enviar.",
+    "Bambu Lab e Creality (Ender-3 V3, K1, K2, Hi e SparkX). O arquivo precisa ser da mesma marca da sua impressora: se baixou um projeto de outra marca, abra no programa da sua, escolha a impressora e salve como projeto antes de enviar.",
   ],
   [
     "Meu arquivo vai para algum servidor?",
