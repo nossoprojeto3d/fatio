@@ -812,14 +812,14 @@ export default function App() {
           ) : (
           <m.div key="ferramenta" initial={{ opacity: 0, y: reduce ? 0 : 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: EASE }}>
           {/* Ferramenta: quatro passos com a peça à vista; os ajustes só aparecem depois da resposta da IA */}
-          <main ref={toolRef} aria-label="Ferramenta" className="flex h-dvh flex-col px-3 pt-21 pb-3 sm:pt-22">
+          <main ref={toolRef} aria-label="Ferramenta" className="flex h-dvh flex-col px-3 pt-21 pb-3 sm:pt-22 lg:pt-24 lg:pb-6">
             <Escala />
             <p role="status" aria-live="polite" className="sr-only">
               {statusText}
             </p>
               <div
                 onPointerMove={trackSpot}
-                className="spotlight relative flex min-h-0 flex-1 overflow-hidden rounded-[1.4rem] border border-hairline-strong bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+                className="spotlight relative flex min-h-0 flex-1 lg:m-auto lg:max-h-[46rem] lg:w-full lg:max-w-[72rem] overflow-hidden rounded-[1.4rem] border border-hairline-strong bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
               >
                 {/* Quem rola é esta caixa de dentro: se fosse a de fora, a borda acesa rolaria junto */}
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col max-lg:overflow-y-auto lg:flex-row">
