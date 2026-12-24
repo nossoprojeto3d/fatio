@@ -1,6 +1,6 @@
 // Modo automático: escolhe os ajustes pela forma da peça e pelo uso, sem IA e sem servidor.
 // Toda sugestão passa pelo mesmo filtro da resposta da IA (evaluateChanges): os limites são os do projeto.
-import { detect, evaluateChanges, otherNozzle } from './threemf.js';
+import { detect, evaluateChanges, otherMaterial, otherNozzle } from './threemf.js';
 
 /** Usos da tela, com o nome que vai no resumo para a IA. */
 const USES = [
@@ -37,7 +37,8 @@ function autoAdjust(p, use, pieces, printer) {
   const c = p.cfg, out = [], warnings = [];
   const add = (chave, valor, titulo, motivo) => { if (chave in c) out.push({ chave, valor, titulo, motivo }); };
   const nozzle = num(c.nozzle_diameter) || 0.4, looks = use === 'decorar' || use === 'vender';
-  const types = [...new Set(list(c.filament_type).map(String))];
+  const madeWith = [...new Set(list(c.filament_type).map(String))], newMaterial = otherMaterial(p) ? p.material : '';
+  const types = newMaterial ? [newMaterial] : madeWith;
   const own = (piece, key) => p.objects.some(o => o.id === piece.id && o.overrides.includes(key));
 
   if (pieces) {
@@ -68,7 +69,7 @@ function autoAdjust(p, use, pieces, printer) {
     if (use === 'vender' && types.length === 1 && types[0] === 'PLA' && pieces.some(x => x.topoPlano > 500) && c.ironing_type === 'no ironing')
       add('ironing_type', 'topmost', 'Topo alisado', 'O bico passa de novo no topo plano e tira os riscos. Demora mais.');
   } else {
-    warnings.push('Não consegui medir o formato da peça. Confira no Bambu Studio se ela precisa de suporte.');
+    warnings.push('Não conseguimos medir o formato da peça. Confira no Bambu Studio se ela precisa de suporte.');
   }
 
   const walls = { decorar: 2, dia: 3, forca: 4, vender: 3 }[use];
@@ -89,9 +90,9 @@ function autoAdjust(p, use, pieces, printer) {
     if (fixed.some((t, i) => t !== now[i])) add(key, fixed, key === 'nozzle_temperature' ? 'Temperatura do filamento corrigida' : 'Temperatura da primeira camada corrigida', 'Estava fora da faixa que o filamento aceita.');
   }
   const plate = PLATES[c.curr_bed_type];
-  if (plate && list(c[plate]).some(t => Number(t) === 0)) warnings.push('A mesa escolhida no projeto não é indicada para este filamento. Troque o tipo de mesa no Bambu Studio.');
+  if (plate && !newMaterial && list(c[plate]).some(t => Number(t) === 0)) warnings.push('A mesa escolhida no projeto não é indicada para este filamento. Troque o tipo de mesa no Bambu Studio.');
   if (types.some(t => /^(ABS|ASA|PC|PA)\b/.test(t)) && /\b(A1|A1 mini|P1P|A2L)$/.test(model(printer || c.printer_model))) warnings.push(types.join(' e ') + ' costuma empenar em impressora aberta. O ideal é uma impressora fechada.');
-  if (p.fixedLayers && looks) warnings.push('O projeto tem altura de camada própria, pausa ou troca de cor por altura. Por isso não mexi nas camadas.');
+  if (p.fixedLayers && looks) warnings.push('O projeto tem altura de camada própria, pausa ou troca de cor por altura. Por isso não mexemos nas camadas.');
 
   const items = evaluateChanges(p, out)
     .map((r, i) => ({ ...r, title: out[i].titulo }))
@@ -101,13 +102,19 @@ function autoAdjust(p, use, pieces, printer) {
   const made = model(c.printer_model || c.printer_settings_id);
   const newPrinter = printer && made && model(printer) !== made ? model(printer) : '', newNozzle = otherNozzle(p) ? p.nozzle : '';
   const mm = v => String(+Number(v).toFixed(2)).replace('.', ',');
-  const swap = newPrinter || newNozzle
+  const swapMachine = newPrinter || newNozzle
     ? 'Este arquivo foi feito para ' + [newPrinter && 'a ' + made, newNozzle && 'bico ' + mm(detect(p).nozzle)].filter(Boolean).join(' com ')
       + '. No Bambu Studio, troque ' + [newPrinter && 'a impressora para a ' + newPrinter, newNozzle && 'o bico para ' + mm(newNozzle)].filter(Boolean).join(' e ')
       + ' antes de fatiar' + (items.length ? ' e escolha "Usar valor modificado" para manter os ajustes.' : '.')
       // 20% a 70% do bico: é a faixa dos perfis de máquina da Bambu, do 0.2 ao 0.8.
       + (newNozzle ? ' Depois, confira se a altura de camada ficou entre ' + mm(newNozzle * 0.2) + ' e ' + mm(newNozzle * 0.7) + ' mm.' : '')
     : '';
+  // Aqui é o contrário da impressora: manter os valores modificados levaria a temperatura do filamento antigo para o novo.
+  const swapMaterial = newMaterial
+    ? (swapMachine ? 'Troque também o filamento' : 'Este arquivo foi feito para ' + madeWith.join(' e ') + '. No Bambu Studio, troque o filamento') + ' para ' + newMaterial
+      + (swapMachine ? '' : ' antes de fatiar') + ': a temperatura vem dele. Se aparecer uma pergunta nessa troca, escolha "Descartar valor modificado".'
+    : '';
+  const swap = [swapMachine, swapMaterial].filter(Boolean).join(' ');
   return { items, warnings, swap };
 }
 

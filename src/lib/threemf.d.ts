@@ -22,6 +22,8 @@ export type Project = {
   fixedLayers: boolean
   /** Bico escolhido pela pessoa ("0.6"). Vazio: o do arquivo. */
   nozzle?: string
+  /** Tipo de filamento escolhido pela pessoa ("PETG"). Vazio: o do arquivo. */
+  material?: string
   /** A capa do projeto (peça montada) ou uma imagem por placa. */
   thumbs: Blob[]
 }

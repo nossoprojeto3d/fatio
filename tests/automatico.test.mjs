@@ -207,6 +207,30 @@ test("bico diferente do arquivo: o que depende do bico não entra, e o aviso diz
   assert.doesNotMatch(s, /\nfan_max_speed = .* \| não mudar\n/)
 })
 
+test("material diferente do arquivo: temperatura, mesa, ventoinha e vazão não entram", async () => {
+  const { p, pecas } = await exemplo()
+  const pedir = (q) => evaluateChanges(q, [["nozzle_temperature", 225], ["textured_plate_temp", 60], ["fan_max_speed", 70], ["filament_max_volumetric_speed", 13], ["sparse_infill_density", "30%"]].map(([chave, valor]) => ({ chave, valor, motivo: "x" }))).map((r) => r.status)
+  assert.deepEqual(pedir({ ...p, material: "PETG" }), ["bad", "bad", "bad", "bad", "change"])
+  for (const material of ["", "PLA"]) {
+    assert.deepEqual(pedir({ ...p, material }), pedir(p))
+    assert.deepEqual(autoAdjust({ ...p, material }, "vender", pecas), autoAdjust(p, "vender", pecas))
+  }
+  // Temperatura do arquivo fora da faixa do PLA: com PETG, não é para corrigir
+  const quente = { ...p, cfg: { ...p.cfg, nozzle_temperature: ["260", "260", "260", "260"] } }
+  assert.ok(autoAdjust(quente, "dia", pecas).items.some((i) => i.key === "nozzle_temperature"))
+  assert.ok(!autoAdjust({ ...quente, material: "PETG" }, "dia", pecas).items.some((i) => i.key === "nozzle_temperature"))
+  assert.match(autoAdjust({ ...p, material: "PETG" }, "dia", pecas, "Bambu Lab A1").swap, /feito para PLA\. .*filamento para PETG antes de fatiar.*"Descartar valor modificado"\.$/)
+  assert.match(autoAdjust({ ...p, material: "PETG" }, "dia", pecas, "Bambu Lab P1S").swap, /para a Bambu Lab P1S .*"Usar valor modificado".* Troque também o filamento para PETG/)
+  assert.match(autoAdjust({ ...p, material: "ABS" }, "dia", pecas, "Bambu Lab A1").warnings.join(), /ABS costuma empenar/)
+  const misto = { ...p, cfg: { ...p.cfg, filament_type: ["PLA", "PETG", "PLA", "PLA"] } }
+  assert.equal(autoAdjust(misto, "dia", pecas).swap, "")
+  assert.match(autoAdjust({ ...misto, material: "PLA" }, "dia", pecas).swap, /feito para PLA e PETG/)
+  const s = buildSummary({ ...p, material: "PETG" }, { brand: "x", use: "x" }, "a.3mf")
+  assert.match(s, /vai imprimir tudo em PETG/)
+  assert.match(s, /\nnozzle_temperature = .* \| não mudar\n/)
+  assert.doesNotMatch(buildSummary(p, { brand: "x", use: "x" }, "a.3mf"), /imprimir tudo em/)
+})
+
 test("uso escrito pela pessoa: regras do dia a dia, e o texto vai para a IA", async () => {
   const { p, pecas } = await exemplo()
   const chaves = (uso) => autoAdjust(p, uso, pecas).items.map((i) => [i.key, i.after])

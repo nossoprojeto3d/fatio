@@ -46,6 +46,7 @@ const INSTAGRAM = "https://instagram.com/nossoprojeto3d"
 
 const BRANDS = ["Multifila", "Voolt3D", "Bambu Lab", "3D Lab", "Polymaker", "eSun", "Sunlu", "Creality", "Elegoo", "Overture", "Hatchbox", "Prusament", "Anycubic", "Outros"]
 const IMPRESSORAS = ["A1", "A1 mini", "A2L", "P1P", "P1S", "P2S", "X1 Carbon", "X1E", "X2D", "H2S", "H2D", "H2D Pro", "H2C"].map((n) => "Bambu Lab " + n)
+const MATERIAIS = ["PLA", "PETG", "TPU", "ABS", "ASA", "PC", "PA", "PLA-CF", "PETG-CF"]
 const BICOS = ["0.2", "0.4", "0.6", "0.8"]
 const PREFS_KEY = "ajuste3mf.prefs"
 const IAS = [
@@ -59,9 +60,9 @@ const NAVEGADOR_INTERNO = /Instagram|FBAN|FBAV/.test(navigator.userAgent)
 const TITULO = "text-[1.625rem] leading-tight font-semibold tracking-[-0.03em] outline-none lg:text-[1.75rem]"
 /** Coluna de leitura no computador: no máximo 34rem, no meio da metade, para campo e botão não esticarem em monitor largo. */
 const COLUNA = "lg:px-[max(2rem,calc((100%-34rem)/2))]"
-const CAMPO = "h-11 w-full rounded-xl bg-background/60 text-base md:text-base dark:bg-background/60"
+const CAMPO = "has-[option[value='']:checked]:text-muted-foreground focus:border-primary h-11 w-full pr-8 rounded-xl bg-background/60 text-base md:text-base dark:bg-background/60"
 const OPCAO =
-  "flex min-h-11 cursor-pointer items-center rounded-xl border border-input px-3 py-2 text-[0.9375rem] leading-tight text-foreground/85 transition-colors hover:border-primary/60 has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
+  "flex min-h-11 cursor-pointer items-center rounded-xl border border-input px-3 py-2 text-[0.9375rem] leading-tight text-foreground/85 transition-colors hover:border-primary/60 has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground has-focus:border-primary/60 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
 const RODAPE = cn("sticky bottom-0 z-10 grid border-t border-hairline bg-card px-4 py-3 sm:px-6 lg:py-4", COLUNA)
 
 type Tela = "home" | "ferramenta"
@@ -89,7 +90,7 @@ const lerPrefs = () => {
 function lerMarca() {
   const marca = String(lerPrefs().brand ?? "")
   if (marca === "Volt3D") return "Voolt3D" // nome antigo, escrito errado
-  return BRANDS.includes(marca) ? marca : BRANDS[0]
+  return BRANDS.includes(marca) ? marca : ""
 }
 
 /** A impressora que a pessoa escolheu aqui. Não usa o "printer" antigo das preferências: ele era gravado sem ninguém escolher. */
@@ -98,7 +99,7 @@ function lerImpressora() {
   return IMPRESSORAS.includes(nome) ? nome : ""
 }
 
-/** O bico que a pessoa escolheu aqui. Vazio: vale o do arquivo. */
+/** O bico que a pessoa escolheu aqui. Vazio: ela ainda não respondeu. */
 function lerBico() {
   const bico = String(lerPrefs().meuBico ?? "")
   return BICOS.includes(bico) ? bico : ""
@@ -134,6 +135,13 @@ function focarCampo(id: string) {
   const campo = document.getElementById(id)
   campo?.focus({ preventScroll: true })
   campo?.scrollIntoView({ block: "center" })
+  if (campo instanceof HTMLSelectElement) {
+    try {
+      campo.showPicker()
+    } catch {
+      /* navegador sem showPicker: o campo já está em foco */
+    }
+  }
 }
 
 /** Copia na hora do toque. A cópia antiga vem primeiro porque é imediata: a nova pode falhar quando outra aba abre junto. */
@@ -329,6 +337,8 @@ function HeroTitle() {
 export default function App() {
   const [arquivo, setProject] = useState<Project | null>(null)
   const [meuBico, setMeuBico] = useState(lerBico)
+  // Não fica guardado: muda de peça para peça, ao contrário da impressora e do bico
+  const [material, setMaterial] = useState("")
   const [fileName, setFileName] = useState("")
   const [isExample, setIsExample] = useState(false)
   const [fileError, setFileError] = useState("")
@@ -336,7 +346,7 @@ export default function App() {
   const [marca, setMarca] = useState(lerMarca)
   const [minha, setMinha] = useState(lerImpressora)
   const [usoTexto, setUsoTexto] = useState("")
-  const [uso, setUso] = useState<UseId>("decorar")
+  const [uso, setUso] = useState<UseId | "">("")
   const [pecas, setPecas] = useState<Peca[] | null>(null)
   const [medindo, setMedindo] = useState(false)
   const [iaNome, setIaNome] = useState(() => IAS.find((a) => a.nome === lerPrefs().ia)?.nome ?? IAS[0].nome)
@@ -439,23 +449,33 @@ export default function App() {
     }
   }, [])
 
-  // O exemplo é sempre do bico dele
-  const project = useMemo(() => arquivo && { ...arquivo, nozzle: isExample ? "" : meuBico }, [arquivo, isExample, meuBico])
+  // O exemplo é sempre do bico e do material dele
+  const project = useMemo(() => arquivo && { ...arquivo, nozzle: isExample ? "" : meuBico, material: isExample ? "" : material }, [arquivo, isExample, meuBico, material])
   const lido = useMemo(() => (project ? detect(project) : null), [project])
   // O exemplo é sempre da impressora dele: não faz sentido avisar para trocar.
   const impressora = (!isExample && minha) || lido?.printer || ""
-  const auto = useMemo(() => (project && !medindo ? autoAdjust(project, uso, pecas, impressora) : { items: [], warnings: [], swap: "" }), [project, medindo, uso, pecas, impressora])
+  const auto = useMemo(() => (project && !medindo ? autoAdjust(project, uso || "dia", pecas, impressora) : { items: [], warnings: [], swap: "" }), [project, medindo, uso, pecas, impressora])
   // A IA parte do projeto já ajustado e recebe o que o Fatiô mediu, fez, avisou e as regras dele, para somar por cima.
   const base = useMemo(() => (project ? applyChanges(project, auto.items) : null), [project, auto])
-  const usoAtual = USES.find((u) => u.id === uso)!
+  const usoAtual = USES.find((u) => u.id === uso)
+  // O Fatiô pergunta tudo e não preenche nada pelo arquivo: quem baixou o 3MF pronto nem sabe o que veio nele (Junior, 24/12/2026).
+  const falta: [campo: string, aviso: string] | undefined = isExample
+    ? undefined
+    : !minha ? ["fPrinter", "Selecione a sua impressora"]
+    : !meuBico ? ["fBico", "Selecione o bico"]
+    : !uso ? ["uso-decorar", "Conte para que serve a peça"]
+    : uso === "outro" && !usoTexto.trim() ? ["fUso", "Escreva para que serve a peça"]
+    : !marca ? ["fBrand", "Selecione a marca do filamento"]
+    : !material ? ["fMaterial", "Selecione o material"]
+    : undefined
   const usoDito = uso === "outro" ? usoTexto.trim() : ""
   const summary = useMemo(
-    () => (ia && base ? buildSummary(base, { printer: impressora, brand: marca, use: usoDito || usoAtual.summary }, fileName, { pieces: pecas, applied: auto.items, warnings: auto.warnings, rules: RULES }) : ""),
+    () => (ia && base ? buildSummary(base, { printer: impressora, brand: marca || BRANDS[0], use: usoDito || usoAtual?.summary || "" }, fileName, { pieces: pecas, applied: auto.items, warnings: auto.warnings, rules: RULES }) : ""),
     [ia, base, impressora, marca, usoAtual, usoDito, fileName, pecas, auto]
   )
   // O que fica à vista antes da IA: sem os ajustes do Fatiô, que só aparecem no Conferir
   const previa = useMemo(
-    () => (ia && project ? buildSummary(project, { printer: impressora, brand: marca, use: usoDito || usoAtual.summary }, fileName, { pieces: pecas, applied: [], warnings: [], rules: RULES }) : ""),
+    () => (ia && project ? buildSummary(project, { printer: impressora, brand: marca || BRANDS[0], use: usoDito || usoAtual?.summary || "" }, fileName, { pieces: pecas, applied: [], warnings: [], rules: RULES }) : ""),
     [ia, project, impressora, marca, usoAtual, usoDito, fileName, pecas]
   )
   const imagens = useMemo(() => arquivo?.thumbs.map((b) => URL.createObjectURL(b)) ?? [], [arquivo])
@@ -488,7 +508,7 @@ export default function App() {
     if (!n || !agora || n === agora) return
     if (n > agora) {
       // Avançar no navegador só vale até onde ainda há o que mostrar.
-      const podeIr = !project ? 1 : linhas ? 4 : mandou ? 3 : 2
+      const podeIr = !project || falta ? 1 : linhas ? 4 : mandou ? 3 : 2
       if (n > podeIr) return history.go(agora - n)
     }
     focusOnEnter.current = true
@@ -543,8 +563,9 @@ export default function App() {
     setFileName("")
     setIsExample(false)
     setPecas(null)
-    setUso("decorar")
+    setUso("")
     setUsoTexto("")
+    setMaterial("")
     setInteiro(false)
     setFileError("")
   }
@@ -586,7 +607,7 @@ export default function App() {
       // O que a pessoa respondeu antes de escolher o primeiro arquivo vale para ele
       if (project || example) setUsoTexto("")
       // O exemplo é um suporte de parede; o uso dele não pode sobrar para o arquivo da pessoa.
-      setUso((u) => (example ? "forca" : isExample || (project && u === "outro") ? "decorar" : u))
+      setUso((u) => (example ? "forca" : isExample || (project && u === "outro") ? "" : u))
       setPecas(null)
       setMedindo(true)
       medir(buf, worker, (r) => {
@@ -605,7 +626,7 @@ export default function App() {
   async function onFile(file?: File) {
     if (!file) return
     if (!/\.3mf$/i.test(file.name)) {
-      setFileError("Este não é um arquivo .3mf. Salve a peça como projeto no Bambu Studio e envie o .3mf.")
+      setFileError("Este arquivo não é um .3mf. No Bambu Studio, salve a peça como projeto e envie o .3mf aqui.")
       setProject(null)
       requestAnimationFrame(scrollToTool)
       return
@@ -614,7 +635,7 @@ export default function App() {
     try {
       buf = await file.arrayBuffer()
     } catch {
-      setFileError("Não consegui ler o arquivo no navegador. Tente escolher de novo.")
+      setFileError("Não conseguimos ler o arquivo. Tente escolher de novo, por favor.")
       setProject(null)
       return
     }
@@ -640,7 +661,7 @@ export default function App() {
         focarCampo("summary")
         ;(document.getElementById("summary") as HTMLTextAreaElement | null)?.select()
       })
-      toast.info("Selecionei o pedido. Copie por aqui e cole na sua IA.")
+      toast.info("O pedido já está selecionado. Copie por aqui e cole na sua IA.")
     }
   }
 
@@ -682,7 +703,7 @@ export default function App() {
       headingRef.current?.focus() // rola até "Arquivo baixado.", que diz o que fazer agora
       track("3mf_baixado", { alteracoes: marcadas.length, modo: "ia" })
     } catch (e) {
-      toast.error("Não consegui gerar o arquivo: " + (e as Error).message)
+      toast.error("Não conseguimos gerar o arquivo: " + (e as Error).message)
     } finally {
       setBusy(false)
     }
@@ -696,7 +717,6 @@ export default function App() {
         ? "Baixado: abra no Bambu Studio e clique em fatiar"
         : `Passo ${passo} de 4`
 
-  const detalhes = [...new Set(lido?.types)].join(" e ")
   const etapas = ["Sua peça", "Sua IA", "Resposta", "Conferir"]
 
   const panel = {
@@ -895,12 +915,12 @@ export default function App() {
                       {fileError && (
                         <Alert ref={mostrar} variant="destructive" className="max-w-md">
                           <WarningOctagon weight="duotone" />
-                          <AlertTitle>Não consegui usar este arquivo</AlertTitle>
+                          <AlertTitle>Não conseguimos usar este arquivo</AlertTitle>
                           <AlertDescription>{fileError}</AlertDescription>
                         </Alert>
                       )}
                       {NAVEGADOR_INTERNO && (
-                        <p className="max-w-md text-center text-sm text-warn">Este navegador pode não baixar o arquivo. Toque nos três pontinhos e em abrir no navegador.</p>
+                        <p className="max-w-md text-center text-sm text-warn">Este navegador pode não baixar o arquivo. Toque nos três pontinhos e escolha abrir no navegador.</p>
                       )}
                     </div>
                   )}
@@ -909,7 +929,6 @@ export default function App() {
                       <div className="flex items-center gap-2">
                         <span className="grid min-w-0 flex-1">
                           <span className="truncate font-medium" title={fileName}>{fileName}</span>
-                          <span className="truncate text-sm text-muted-foreground">{detalhes}</span>
                         </span>
                         {passo === 1 && <Button variant="ghost" className="-mr-3 h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>Trocar</Button>}
                       </div>
@@ -935,51 +954,62 @@ export default function App() {
                   {!project || !ia ? (
                     <m.section key="peca" aria-labelledby="s1" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
                       <div className={cn("grid flex-1 auto-rows-max content-start gap-4 px-4 pt-1 pb-4 sm:px-6 lg:gap-5 lg:overflow-y-auto lg:py-5 lg:[align-content:safe_center]", COLUNA)}>
-                        <h2 id="s1" ref={headingRef} tabIndex={-1} className={cn(TITULO, "max-lg:sr-only")}>Conte sobre a peça</h2>
+                        <h2 id="s1" ref={headingRef} tabIndex={-1} className={cn(TITULO, "max-lg:sr-only")}>Conte sobre a impressão</h2>
                         {project && <div className="flex items-center gap-2 lg:hidden">
                           <span className="grid min-w-0 flex-1">
                             <span className="truncate font-medium">{fileName}</span>
-                            <span className="truncate text-sm text-muted-foreground">{detalhes}</span>
                           </span>
                           <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>Trocar</Button>
                         </div>}
                         {/* No celular a marca vai para o fim: "Para que serve" muda mais o resultado e não pode ficar escondida */}
-                        <div className={cn("grid gap-4 max-sm:contents sm:gap-x-2", isExample ? "sm:grid-cols-2" : "sm:grid-cols-[1.4fr_8rem_1.2fr] lg:grid-cols-[1fr_8rem]")}>
-                          {!isExample && (
-                            <div className="grid gap-x-2 gap-y-4 min-[390px]:grid-cols-[1fr_7rem] sm:contents">
+                        {!isExample && <div className="grid gap-4 max-sm:contents sm:grid-cols-[1fr_8.5rem] sm:gap-x-2">
+                            <div className="grid gap-x-2 gap-y-4 min-[390px]:grid-cols-[1fr_7.5rem] sm:contents">
                             <Field className="gap-2">
                               <Label htmlFor="fPrinter" className="text-base font-medium">Sua impressora</Label>
-                              <NativeSelect id="fPrinter" value={impressora} onChange={(e) => escolherImpressora(e.target.value)} className={CAMPO}>
-                                {[...new Set([lido?.printer ?? "", ...IMPRESSORAS])].map((n) => (
-                                  <option key={n} value={n}>{n || (project ? "Escolha" : "A mesma do arquivo")}</option>
+                              <NativeSelect id="fPrinter" value={minha} onChange={(e) => escolherImpressora(e.target.value)} className={CAMPO}>
+                                <option value="" disabled>Selecione</option>
+                                {[...new Set([...IMPRESSORAS, lido?.printer, minha])].filter(Boolean).map((n) => (
+                                  <option key={n}>{n}</option>
                                 ))}
                               </NativeSelect>
                             </Field>
                             <Field className="gap-2">
                               <Label htmlFor="fBico" className="text-base font-medium">Bico</Label>
-                              <NativeSelect id="fBico" value={meuBico || lido?.nozzle || ""} onChange={(e) => escolherBico(e.target.value)} className={CAMPO}>
-                                {[...new Set([...(lido?.nozzle ? [] : [""]), ...BICOS, ...(lido?.nozzle ? [lido.nozzle] : [])])].sort().map((n) => (
-                                  <option key={n} value={n}>{n ? n.replace(".", ",") + " mm" : project ? "Qual?" : "Auto"}</option>
+                              <NativeSelect id="fBico" value={meuBico} onChange={(e) => escolherBico(e.target.value)} className={CAMPO}>
+                                <option value="" disabled>Selecione</option>
+                                {BICOS.map((n) => (
+                                  <option key={n} value={n}>{n.replace(".", ",")} mm</option>
                                 ))}
                               </NativeSelect>
                             </Field>
                             </div>
-                          )}
-                          <Field className="gap-2 max-sm:order-last lg:col-span-full">
+                          <div className="grid gap-x-2 gap-y-4 max-sm:order-last min-[390px]:grid-cols-[1fr_7.5rem] sm:contents">
+                          <Field className="gap-2">
                             <Label htmlFor="fBrand" className="text-base font-medium">Marca do filamento</Label>
                             <NativeSelect id="fBrand" value={marca} onChange={(e) => escolherMarca(e.target.value)} className={CAMPO}>
+                              <option value="" disabled>Selecione</option>
                               {BRANDS.map((b) => (
                                 <option key={b}>{b}</option>
                               ))}
                             </NativeSelect>
                           </Field>
-                        </div>
+                            <Field className="gap-2">
+                              <Label htmlFor="fMaterial" className="text-base font-medium">Material</Label>
+                              <NativeSelect id="fMaterial" value={material} onChange={(e) => { setMaterial(e.target.value); limparIa() }} className={CAMPO}>
+                                <option value="" disabled>Selecione</option>
+                                {MATERIAIS.map((n) => (
+                                  <option key={n}>{n}</option>
+                                ))}
+                              </NativeSelect>
+                            </Field>
+                          </div>
+                        </div>}
                         <fieldset>
                           <legend className="mb-2 text-base font-medium">Para que serve a peça?</legend>
                           <div className="grid grid-cols-2 gap-2">
                             {USES.map((u) => (
                               <label key={u.id} className={cn(OPCAO, "last:col-span-full")}>
-                                <input type="radio" name="uso" value={u.id} aria-label={u.label} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
+                                <input type="radio" id={`uso-${u.id}`} name="uso" value={u.id} aria-label={u.label} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
                                 {u.id === "outro" && uso === "outro" ? (
                                   // O próprio botão vira o campo de escrever
                                   <input id="fUso" aria-label="Escreva para que serve a peça" autoComplete="off" maxLength={200} value={usoTexto} onChange={(e) => { setUsoTexto(e.target.value); limparIa() }} placeholder="Ex.: suporte que fica no sol" className="w-full min-w-0 bg-transparent text-base text-ellipsis outline-none placeholder:text-muted-foreground" />
@@ -993,8 +1023,8 @@ export default function App() {
                         <Parceiro local="fatio_celular" className="order-last lg:hidden" />
                       </div>
                       <div className={RODAPE}>
-                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={continuar} disabled={!project || (uso === "outro" && !usoDito)}>
-                          {!project ? "Escolha o arquivo primeiro" : uso === "outro" && !usoDito ? "Escreva para que ela serve" : <>Continuar <ArrowRight weight="bold" /></>}
+                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={() => (falta ? focarCampo(falta[0]) : continuar())} disabled={!project}>
+                          {!project ? "Primeiro, escolha o arquivo" : falta ? falta[1] : <>Continuar <ArrowRight weight="bold" /></>}
                         </Button>
                       </div>
                     </m.section>
@@ -1004,7 +1034,7 @@ export default function App() {
                         <div>
                           <h2 id="s2" ref={headingRef} tabIndex={-1} className={TITULO}>Mande para a sua IA</h2>
                           <p className="mt-1.5 text-muted-foreground">
-                            {medindo ? "Medindo a peça para montar o pedido…" : isExample ? "Com o seu arquivo, você manda este pedido para a sua IA. Aqui, a resposta já está pronta." : "Já medimos a peça e preparamos o pedido. Cole na sua IA e volte com a resposta."}
+                            {medindo ? "Medindo a peça para montar o pedido…" : isExample ? "Com o seu arquivo, você manda este pedido para a sua IA. Aqui, a resposta já está pronta." : "Já medimos a peça e preparamos o pedido. Agora é só colar na sua IA e voltar com a resposta."}
                           </p>
                         </div>
                         {!isExample && (
@@ -1073,11 +1103,11 @@ export default function App() {
                         {applyError && (
                           <Alert variant="destructive">
                             <WarningOctagon weight="duotone" />
-                            <AlertTitle>Não consegui ler a resposta</AlertTitle>
+                            <AlertTitle>Não conseguimos ler a resposta</AlertTitle>
                             <AlertDescription>{applyError}</AlertDescription>
                           </Alert>
                         )}
-                        <Textarea id="paste" aria-label="Resposta da sua IA" placeholder="Se o botão não colar, cole aqui." value={paste} spellCheck={false} autoComplete="off" onChange={(e) => setPaste(e.target.value)} className="field-sizing-fixed min-h-36 flex-1 resize-none rounded-xl bg-background/60 px-4 py-3 text-base md:text-base lg:flex-[0_1_17rem] lg:text-sm dark:bg-background/60" />
+                        <Textarea id="paste" aria-label="Resposta da sua IA" placeholder="Se o botão não funcionar, cole por aqui." value={paste} spellCheck={false} autoComplete="off" onChange={(e) => setPaste(e.target.value)} className="field-sizing-fixed min-h-36 flex-1 resize-none rounded-xl bg-background/60 px-4 py-3 text-base md:text-base lg:flex-[0_1_17rem] lg:text-sm dark:bg-background/60" />
                       </div>
                       <div className={RODAPE}>
                         <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={() => (paste.trim() ? conferir(paste) : colar())}>
@@ -1095,14 +1125,14 @@ export default function App() {
                     <m.section key="conferir" aria-labelledby="s4" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
                       <div className={cn("flex-1 px-4 pt-1 pb-4 sm:px-6 lg:overflow-y-auto lg:py-6", COLUNA)}>
                         <h2 id="s4" ref={headingRef} tabIndex={-1} className={TITULO}>
-                          {downloaded ? "Arquivo baixado." : linhas.length ? "Escolha o que fica" : "Já está bem ajustado."}
+                          {downloaded ? "Arquivo baixado." : linhas.length ? "Confira e escolha o que fica" : "Já está bem ajustado."}
                         </h2>
                         <p className="mt-1.5 text-muted-foreground">
                           {downloaded
-                            ? auto.swap ? "Antes de imprimir, siga o aviso abaixo." : "Agora abra no Bambu Studio e clique em fatiar."
+                            ? auto.swap ? "Antes de fatiar, siga o aviso abaixo." : "Agora abra no Bambu Studio e clique em fatiar."
                             : linhas.length
                               ? `Fatiô e ${isExample ? "a IA do exemplo" : "sua IA"} sugeriram ${linhas.length === 1 ? "1 mudança" : `${linhas.length} mudanças`}.`
-                              : "Nem o Fatiô nem a sua IA acharam algo para mudar. Pode usar o seu arquivo como está."}
+                              : "O Fatiô e a sua IA não encontraram nada para mudar. Pode usar o seu arquivo como está."}
                         </p>
                         {auto.swap && <Aviso>{auto.swap}</Aviso>}
                         {auto.warnings.map((w) => <Aviso key={w}>{w}</Aviso>)}
@@ -1179,7 +1209,7 @@ export default function App() {
                           <>
                             <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={download} disabled={busy || !marcadas.length}>
                               {busy ? <CircleNotch weight="bold" className="animate-spin" /> : <DownloadSimple weight="bold" />}
-                              {busy ? "Gerando…" : !marcadas.length ? "Marque pelo menos uma" : downloaded ? "Baixar de novo" : marcadas.length === 1 ? "Baixar com 1 mudança" : `Baixar com ${marcadas.length} mudanças`}
+                              {busy ? "Gerando…" : !marcadas.length ? "Marque pelo menos uma mudança" : downloaded ? "Baixar de novo" : marcadas.length === 1 ? "Baixar com 1 mudança" : `Baixar com ${marcadas.length} mudanças`}
                             </Button>
                             <LinkAcao className="mx-auto -mb-1.5 block" onClick={recomecar}>Otimizar outro arquivo</LinkAcao>
                           </>

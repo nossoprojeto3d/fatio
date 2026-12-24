@@ -288,14 +288,14 @@ function stripOverrides(xml, keys) {
   return xml.replace(re, (all, k) => (keys.has(k) ? '' : all));
 }
 async function openProject(buf) {
-  if (typeof DecompressionStream === 'undefined') throw new Error('Este navegador é antigo demais para ler o 3MF. Use uma versão recente do Chrome, Edge, Firefox ou Safari.');
+  if (typeof DecompressionStream === 'undefined') throw new Error('Este navegador ainda não consegue ler o 3MF. Atualize ou use uma versão recente do Chrome, Edge, Firefox ou Safari.');
   let zip;
-  try { zip = openZip(buf); } catch (e) { throw new Error('O arquivo não abriu como 3MF (' + e.message + ').'); }
+  try { zip = openZip(buf); } catch (e) { throw new Error('O arquivo não abriu como 3MF (' + e.message + '). Ele pode ter vindo incompleto: baixe ou salve de novo e tente outra vez.'); }
   const cfgE = findEntry(zip, CFG_PATH);
-  if (!cfgE) throw new Error('Este 3MF não traz as configurações do Bambu Studio (Metadata/project_settings.config). Abra a peça no Bambu Studio, use Arquivo > Salvar projeto como e envie esse arquivo.');
+  if (!cfgE) throw new Error('Este 3MF veio sem as configurações do Bambu Studio. Abra a peça lá, use Arquivo > Salvar projeto como e envie esse arquivo.');
   let cfg;
-  try { cfg = JSON.parse(dec.decode(await readEntry(zip, cfgE))); } catch (_) { throw new Error('Não consegui ler as configurações do projeto: o formato é diferente do esperado.'); }
-  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('Não consegui ler as configurações do projeto: o formato é diferente do esperado.');
+  try { cfg = JSON.parse(dec.decode(await readEntry(zip, cfgE))); } catch (_) { throw new Error('Não conseguimos ler as configurações deste projeto. Abra no Bambu Studio, salve de novo e envie o novo arquivo.'); }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('Não conseguimos ler as configurações deste projeto. Abra no Bambu Studio, salve de novo e envie o novo arquivo.');
   const msE = findEntry(zip, MS_PATH);
   const modelXml = msE ? dec.decode(await readEntry(zip, msE)) : '';
   let app = '';
@@ -342,12 +342,17 @@ const FAN_KEYS = /^(fan_|overhang_fan_)/;
 const otherNozzle = p => !!p.nozzle && !!detect(p).nozzle && p.nozzle !== detect(p).nozzle;
 const byNozzle = (p, key) => otherNozzle(p) && NOZZLE_KEYS.test(key) && !FAN_KEYS.test(key);
 
+/** p.material é o tipo de filamento escolhido pela pessoa; vazio ou igual ao do arquivo, nada muda. */
+const otherMaterial = p => !!p.material && materials(p.cfg).length > 0 && materials(p.cfg).join() !== p.material;
+/** Temperatura, mesa, ventoinha e vazão são do filamento: com outro, vale o perfil dele no Bambu Studio. */
+const byMaterial = (p, key) => otherMaterial(p) && FILAMENT_KEYS.has(key);
+
 /* ---------- Resumo para a IA ---------- */
 const ASK = 'Preciso ajustar as configurações de um projeto do Bambu Studio antes de fatiar.';
 /** O que o app aceita em cada chave deste projeto, para a IA não sugerir algo que seria recusado. */
 function allowed(p, k) {
   const spec = S[k], v = asList(p.cfg[k]);
-  if (byNozzle(p, k) || p.fixedLayers && /^(layer_height|initial_layer_print_height)$/.test(k)) return 'não mudar';
+  if (byNozzle(p, k) || byMaterial(p, k) || p.fixedLayers && /^(layer_height|initial_layer_print_height)$/.test(k)) return 'não mudar';
   if (spec.type === 'bool') return '0 ou 1';
   if (spec.type === 'enum') return 'opções: ' + spec.list.join(', ');
   const each = v.map((_, i) => {
@@ -364,6 +369,7 @@ function buildSummary(p, f, fileName, found) {
   L.push('Impressora: ' + (f.printer || d.printer || 'não informada') + ' | bico ' + (p.nozzle || d.nozzle || '?') + ' mm');
   if (f.printer && d.printer && f.printer !== d.printer) L.push('Atenção: o arquivo foi feito para ' + d.printer + ' e a pessoa vai trocar a impressora no Bambu Studio. Sugira valores que sirvam na ' + f.printer + '.');
   if (otherNozzle(p)) L.push('Atenção: o arquivo foi feito para bico ' + d.nozzle + ' mm e a pessoa usa bico ' + p.nozzle + ' mm. Alturas de camada, paredes, camadas do topo e da base, velocidades e vazão virão do perfil do bico novo no Bambu Studio: não mude essas chaves.');
+  if (otherMaterial(p)) L.push('Atenção: o arquivo foi feito com ' + materials(p.cfg).join(' e ') + ' e a pessoa vai imprimir tudo em ' + p.material + '. Temperaturas, ventoinha e vazão virão do perfil do filamento novo no Bambu Studio: não mude essas chaves. Sugira o resto pensando em ' + p.material + '.');
   L.push('Marca do filamento: ' + (f.brand === 'Outros' ? 'não listada (use um perfil genérico e conservador)' : f.brand));
   L.push('Uso da peça: ' + f.use);
   if (p.cfg.curr_bed_type) L.push('Mesa em uso: ' + p.cfg.curr_bed_type + ' (só a temperatura desta mesa vale)');
@@ -425,32 +431,33 @@ function buildSummary(p, f, fileName, found) {
 /* ---------- Resposta da IA ---------- */
 function extractJson(text) {
   const t = String(text || '').trim();
-  if (!t) throw new Error('Cole a resposta da IA primeiro.');
+  if (!t) throw new Error('Primeiro, cole a resposta da sua IA.');
   const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (t.startsWith(ASK) && !fence) throw new Error('Este texto é o pedido, não a resposta. Cole o pedido na sua IA, copie o que ela responder e volte aqui.');
   const s = fence ? fence[1].trim() : t;
   try { return JSON.parse(s); } catch (_) { /* tenta recortar */ }
   const a = s.indexOf('{'), b = s.lastIndexOf('}');
-  if (a < 0 || b < a) throw new Error('Não encontrei um bloco JSON no texto colado.');
-  try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { throw new Error('O JSON colado tem erro de formato (' + e.message + '). Peça à IA para responder de novo só com o bloco JSON.'); }
+  if (a < 0 || b < a) throw new Error('Não encontramos os ajustes neste texto. Copie a resposta inteira da IA, com o bloco de código (JSON).');
+  try { return JSON.parse(s.slice(a, b + 1)); } catch (_) { throw new Error('A resposta veio com um erro de formato. Peça à sua IA para responder de novo, só com o bloco de código (JSON).'); }
 }
 function evaluateChanges(p, data) {
   const list = Array.isArray(data) ? data : (data && (data.alteracoes || data.changes));
-  if (!Array.isArray(list)) throw new Error('O JSON não tem a lista "alteracoes".');
+  if (!Array.isArray(list)) throw new Error('A resposta veio sem a lista de ajustes. Peça à sua IA para responder de novo, no formato do pedido.');
   const seen = new Set();
   return list.map(it => {
     const key = String((it && (it.chave ?? it.key)) ?? '').trim();
     const spec = S[key];
     const r = { key, spec, reason: String((it && (it.motivo ?? it.reason)) ?? ''), before: p.cfg[key], after: null, status: 'bad', msg: '', conflicts: [] };
-    if (!key) { r.msg = 'Item sem nome de chave.'; return r; }
-    if (!spec) { r.msg = 'Chave fora da lista que o app altera com segurança.'; return r; }
-    if (!(key in p.cfg)) { r.msg = 'Esta chave não existe neste projeto.'; return r; }
+    if (!key) { r.msg = 'A IA não disse qual configuração mudar.'; return r; }
+    if (!spec) { r.msg = 'Não está entre as configurações que mudamos com segurança.'; return r; }
+    if (!(key in p.cfg)) { r.msg = 'Esta configuração não existe neste projeto.'; return r; }
     if (p.fixedLayers && (key === 'layer_height' || key === 'initial_layer_print_height')) { r.msg = 'O projeto tem altura própria, pausa ou troca de cor presa à camada atual: mudar aqui tiraria do lugar.'; return r; }
+    if (byMaterial(p, key)) { r.msg = 'Depende do filamento: vale o padrão do Bambu Studio para o seu.'; return r; }
     if (byNozzle(p, key)) { r.msg = 'Depende do bico: vale o padrão do Bambu Studio para o seu.'; return r; }
     const raw = it.valor ?? it.value;
-    if (raw === undefined || raw === null) { r.msg = 'Item sem valor.'; return r; }
+    if (raw === undefined || raw === null) { r.msg = 'A IA não disse o valor.'; return r; }
     try { r.after = coerce(spec, raw, p.cfg); } catch (e) { r.msg = e.message; return r; }
-    if (seen.has(key)) { r.msg = 'Chave repetida na resposta: vale a primeira.'; return r; }
+    if (seen.has(key)) { r.msg = 'Veio repetida na resposta: vale a primeira.'; return r; }
     seen.add(key);
     const wasNum = x => typeof x === 'number';
     if (Array.isArray(r.before) ? wasNum(r.before[0]) : wasNum(r.before)) {
@@ -548,4 +555,4 @@ async function makeExample() {
   return await new Blob(writeZip(items)).arrayBuffer();
 }
 
-export { otherNozzle, openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };
+export { otherNozzle, otherMaterial, openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };
