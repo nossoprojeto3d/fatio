@@ -171,13 +171,13 @@
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.25),
     0 0 0 1px color-mix(in oklab, var(--primary) 60%, black),
-    0 8px 28px -10px color-mix(in oklab, var(--primary) 80%, transparent);
+    0 6px 16px -10px color-mix(in oklab, var(--primary) 55%, transparent);
 }
 .btn-hot:hover {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.3),
     0 0 0 1px color-mix(in oklab, var(--primary) 70%, black),
-    0 10px 36px -8px color-mix(in oklab, var(--primary) 95%, transparent);
+    0 8px 22px -10px color-mix(in oklab, var(--primary) 75%, transparent);
 }
 
 /* Texto do título com reflexo de metal que passa uma vez. Só deixa a cor transparente onde o
@@ -215,10 +215,10 @@
   }
 }
 
-/* Ferramenta no computador: a base de tudo (rem) acompanha a largura e a altura da janela, para não
-   sobrar vazio em monitor grande. No MacBook fica perto do tamanho normal. */
+/* Ferramenta no computador: a base de tudo (rem) cresce de leve com a largura da janela: 16px no
+   MacBook, 17 em 1692px, 18 em 1920px e 20 em 2560px. Mais que isso ficou exagerado. */
 @media (min-width: 1024px) {
   html.escala {
-    font-size: clamp(100%, min(1.35vw, 2.15vh), 1.75rem);
+    font-size: clamp(100%, calc(100% + (100vw - 1440px) * 0.0036), 125%);
   }
 }

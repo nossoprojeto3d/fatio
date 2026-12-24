@@ -55,11 +55,13 @@ const IAS = [
 // O navegador de dentro do Instagram e do Facebook pode não baixar arquivos gerados na página.
 const NAVEGADOR_INTERNO = /Instagram|FBAN|FBAV/.test(navigator.userAgent)
 
-const TITULO = "text-[1.625rem] leading-tight font-semibold tracking-[-0.03em] outline-none lg:text-[2.125rem]"
+const TITULO = "text-[1.625rem] leading-tight font-semibold tracking-[-0.03em] outline-none lg:text-[1.75rem]"
+/** Coluna de leitura no computador: no máximo 34rem, no meio da metade, para campo e botão não esticarem em monitor largo. */
+const COLUNA = "lg:px-[max(2rem,calc((100%-34rem)/2))]"
 const CAMPO = "h-11 w-full rounded-xl bg-background/60 text-base md:text-base dark:bg-background/60"
 const OPCAO =
   "flex min-h-11 cursor-pointer items-center rounded-xl border border-input px-3 py-2 text-[0.9375rem] leading-tight text-foreground/85 transition-colors hover:border-primary/60 has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
-const RODAPE = "sticky bottom-0 z-10 grid border-t border-hairline bg-card px-4 py-3 sm:px-6 lg:px-8 lg:py-4"
+const RODAPE = cn("sticky bottom-0 z-10 grid border-t border-hairline bg-card px-4 py-3 sm:px-6 lg:py-4", COLUNA)
 
 type Tela = "home" | "ferramenta"
 /** Em que passo está a entrada atual do histórico. Sem número: 1 na ferramenta, 0 no início. */
@@ -209,13 +211,13 @@ function Escala() {
   return null
 }
 
-/** Os três passos, em linha (computador; no celular são as barrinhas). */
+/** Os passos, em linha (computador; no celular são as barrinhas). */
 function Etapas({ nomes, atual }: { nomes: string[]; atual: number }) {
   return (
-    <ol className="flex flex-wrap gap-x-5 gap-y-2 max-lg:hidden">
+    <ol className={cn("flex shrink-0 gap-x-4 border-b border-hairline py-3.5 max-lg:hidden", COLUNA)}>
       {nomes.map((nome, i) => (
-        <li key={nome} aria-current={atual === i + 1 ? "step" : undefined} className={cn("flex items-center gap-2 text-[0.9375rem]", atual === i + 1 ? "font-medium" : "text-muted-foreground")}>
-          <span className={cn("grid size-7 place-items-center rounded-full border text-sm font-semibold", atual === i + 1 ? "border-primary bg-primary text-primary-foreground" : atual > i + 1 ? "border-primary text-primary-ink" : "border-input")}>
+        <li key={nome} aria-current={atual === i + 1 ? "step" : undefined} className={cn("flex items-center gap-2 text-sm", atual === i + 1 ? "font-medium" : "text-muted-foreground")}>
+          <span className={cn("grid size-6 place-items-center rounded-full border text-xs font-semibold", atual === i + 1 ? "border-primary bg-primary text-primary-foreground" : atual > i + 1 ? "border-primary text-primary-ink" : "border-input")}>
             {atual > i + 1 ? <Check weight="bold" aria-label="Feito" /> : i + 1}
           </span>
           {nome}
@@ -319,7 +321,8 @@ export default function App() {
   const [medindo, setMedindo] = useState(false)
   const [iaNome, setIaNome] = useState(() => IAS.find((a) => a.nome === lerPrefs().ia)?.nome ?? IAS[0].nome)
   const [copiado, setCopiado] = useState(false)
-  const [aMao, setAMao] = useState(false) // o navegador não deixou colar com um toque
+  const [mandou, setMandou] = useState(false) // já copiou o pedido (até à mão): só então dá para ir à resposta
+  const [respondendo, setRespondendo] = useState(false)
   const [paste, setPaste] = useState("")
   const [linhas, setLinhas] = useState<Linha[] | null>(null) // null: a IA ainda não respondeu
   const [fora, setFora] = useState<string[]>([]) // "chave: motivo" do que a IA pediu e não entrou
@@ -442,8 +445,8 @@ export default function App() {
   }
 
   // Voltar um passo por vez, na seta do app e no voltar do celular: cada passo é uma entrada no histórico, com o número dele.
-  // 0 início, 1 sua peça (com ou sem arquivo), 2 sua IA, 3 conferir.
-  const passo = tela === "home" ? 0 : !project || !ia ? 1 : !applied ? 2 : 3
+  // 0 início, 1 sua peça (com ou sem arquivo), 2 sua IA, 3 resposta, 4 conferir.
+  const passo = tela === "home" ? 0 : !project || !ia ? 1 : applied ? 4 : respondendo ? 3 : 2
   const passoAtual = useRef(passo)
   passoAtual.current = passo
   useEffect(() => {
@@ -457,12 +460,13 @@ export default function App() {
     if (!n || !agora || n === agora) return
     if (n > agora) {
       // Avançar no navegador só vale até onde ainda há o que mostrar.
-      const podeIr = !project ? 1 : linhas ? 3 : 2
+      const podeIr = !project ? 1 : linhas ? 4 : mandou ? 3 : 2
       if (n > podeIr) return history.go(agora - n)
     }
     focusOnEnter.current = true
     setDownloaded(false)
-    setApplied(n === 3)
+    setApplied(n === 4)
+    setRespondendo(n >= 3)
     setIa(n >= 2)
   }
   useEffect(() => {
@@ -497,7 +501,8 @@ export default function App() {
     setRemoveOv(false)
     setDownloaded(false)
     setCopiado(false)
-    setAMao(false)
+    setMandou(false)
+    setRespondendo(false)
     setPaste("")
   }
 
@@ -505,6 +510,12 @@ export default function App() {
     focusOnEnter.current = true
     setIa(true)
     track("refinar_com_ia")
+  }
+
+  function responder() {
+    focusOnEnter.current = true
+    setMandou(true)
+    setRespondendo(true)
   }
 
   function marcar(chave: string, on: boolean) {
@@ -572,12 +583,14 @@ export default function App() {
   }
 
   async function copiarPedido() {
+    setMandou(true)
     try {
       const copia = copiar(summary)
       setCopiado(true)
       track("resumo_copiado")
       track("clique_externo", { destino: iaAtual.destino })
       await copia
+      responder()
     } catch {
       setCopiado(false)
       setInteiro(true)
@@ -597,8 +610,7 @@ export default function App() {
       /* sem permissão: a pessoa cola no campo */
     }
     if (texto.trim()) return conferir(texto)
-    setAMao(true)
-    requestAnimationFrame(() => focarCampo("paste"))
+    focarCampo("paste")
   }
 
   function conferir(texto: string) {
@@ -615,7 +627,6 @@ export default function App() {
       track("resposta_conferida", { alteracoes: resposta.filter((r) => r.status === "change").length })
     } catch (e) {
       setApplyError((e as Error).message)
-      setAMao(true)
     }
   }
 
@@ -641,10 +652,10 @@ export default function App() {
       ? "Olhando a peça"
       : downloaded
         ? "Baixado: abra no Bambu Studio e clique em fatiar"
-        : `Passo ${passo} de 3`
+        : `Passo ${passo} de 4`
 
   const detalhes = [lido?.printer, lido?.nozzle && "bico " + lido.nozzle.replace(".", ","), [...new Set(lido?.types)].join(" e ")].filter(Boolean).join(" · ")
-  const etapas = ["Sua peça", "Sua IA", "Conferir"]
+  const etapas = ["Sua peça", "Sua IA", "Resposta", "Conferir"]
 
   const panel = {
     initial: reduce ? { opacity: 0 } : { opacity: 0, y: 18, filter: "blur(6px)" },
@@ -652,13 +663,6 @@ export default function App() {
     exit: reduce ? { opacity: 0 } : { opacity: 0, y: -10, filter: "blur(4px)" },
     transition: { duration: 0.45, ease: EASE },
   }
-
-  const botaoColar = (
-    <Button size="lg" variant={copiado ? "default" : "outline"} className={cn("h-13 rounded-xl text-base lg:h-12 lg:px-6", copiado && "btn-hot")} onClick={() => (aMao && paste.trim() ? conferir(paste) : colar())}>
-      <ClipboardText weight="bold" />
-      {aMao && paste.trim() ? "Conferir resposta" : "Colar a resposta"}
-    </Button>
-  )
 
   return (
     <MotionConfig reducedMotion="user">
@@ -807,7 +811,7 @@ export default function App() {
           </m.div>
           ) : (
           <m.div key="ferramenta" initial={{ opacity: 0, y: reduce ? 0 : 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: EASE }}>
-          {/* Ferramenta: três passos com a peça à vista; os ajustes só aparecem depois da resposta da IA */}
+          {/* Ferramenta: quatro passos com a peça à vista; os ajustes só aparecem depois da resposta da IA */}
           <main ref={toolRef} aria-label="Ferramenta" className="flex h-dvh flex-col px-3 pt-21 pb-3 sm:pt-22">
             <Escala />
             <p role="status" aria-live="polite" className="sr-only">
@@ -825,7 +829,7 @@ export default function App() {
                     <ImagemPeca
                       key={imagens[0]}
                       imagens={imagens}
-                      className={cn("shrink-0 sm:max-lg:h-[34dvh] lg:h-auto lg:min-h-0 lg:flex-1", passo === 2 ? "h-[clamp(110px,27dvh,250px)]" : imagens.length > 1 ? "h-[clamp(138px,21dvh,200px)]" : "h-[clamp(92px,17dvh,170px)]")}
+                      className={cn("shrink-0 sm:max-lg:h-[34dvh] lg:h-auto lg:min-h-0 lg:flex-1", passo === 2 || passo === 3 ? "h-[clamp(110px,27dvh,250px)]" : imagens.length > 1 ? "h-[clamp(138px,21dvh,200px)]" : "h-[clamp(92px,17dvh,170px)]")}
                     />
                   ) : (
                     <div className="grid content-center justify-items-center gap-3 bg-[radial-gradient(circle_at_50%_45%,#3a3d45,#1b1c20_78%)] p-4 max-lg:pb-9 sm:max-lg:min-h-[34dvh] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:p-8">
@@ -854,7 +858,7 @@ export default function App() {
                       )}
                     </div>
                   )}
-                  <div className="grid gap-3 px-8 py-4 empty:hidden max-lg:hidden">
+                  <div className={cn("grid gap-3 py-4 empty:hidden max-lg:hidden", COLUNA)}>
                     {project && (
                       <div className="flex items-center gap-2">
                         <span className="grid min-w-0 flex-1">
@@ -875,6 +879,8 @@ export default function App() {
                     <span key={nome} className={cn("h-1 flex-1 rounded-full", passo >= i + 1 ? "bg-primary" : "bg-input")} />
                   ))}
                 </div>
+                {/* Fora da troca de passo: as etapas não saem do lugar */}
+                <Etapas nomes={etapas} atual={passo} />
                 <AnimatePresence
                   mode="wait"
                   initial={false}
@@ -887,8 +893,7 @@ export default function App() {
                 >
                   {!project || !ia ? (
                     <m.section key="peca" aria-labelledby="s1" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className="grid flex-1 auto-rows-max content-start gap-4 px-4 pt-3 pb-4 sm:px-6 lg:gap-5 lg:overflow-y-auto lg:px-8 lg:py-5 lg:[align-content:safe_center]">
-                        <Etapas nomes={etapas} atual={1} />
+                      <div className={cn("grid flex-1 auto-rows-max content-start gap-4 px-4 pt-3 pb-4 sm:px-6 lg:gap-6 lg:overflow-y-auto lg:py-6 lg:[align-content:safe_center]", COLUNA)}>
                         <h2 id="s1" ref={headingRef} tabIndex={-1} className={cn(TITULO, "max-lg:sr-only")}>Conte sobre a peça</h2>
                         {project && <div className="flex items-center gap-2 lg:hidden">
                           <span className="grid min-w-0 flex-1">
@@ -898,7 +903,7 @@ export default function App() {
                           <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>Trocar</Button>
                         </div>}
                         {/* No celular a marca vai para o fim: "Para que serve" muda mais o resultado e não pode ficar escondida */}
-                        <div className="grid gap-4 max-sm:contents sm:grid-cols-2">
+                        <div className="grid gap-4 max-sm:contents sm:grid-cols-2 sm:gap-x-2">
                           {!isExample && (
                             <Field className="gap-2">
                               <Label htmlFor="fPrinter" className="text-base font-medium">Sua impressora</Label>
@@ -919,7 +924,7 @@ export default function App() {
                           </Field>
                         </div>
                         <fieldset>
-                          <legend className="mb-2 font-medium">Para que serve a peça?</legend>
+                          <legend className="mb-2 text-base font-medium">Para que serve a peça?</legend>
                           <div className="grid grid-cols-2 gap-2">
                             {USES.map((u) => (
                               <label key={u.id} className={cn(OPCAO, "last:col-span-full")}>
@@ -937,19 +942,18 @@ export default function App() {
                         <Parceiro local="fatio_celular" className="order-last lg:hidden" />
                       </div>
                       <div className={RODAPE}>
-                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={continuar} disabled={!project || (uso === "outro" && !usoDito)}>
+                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={continuar} disabled={!project || (uso === "outro" && !usoDito)}>
                           {!project ? "Escolha o arquivo primeiro" : uso === "outro" && !usoDito ? "Escreva para que ela serve" : <>Continuar <ArrowRight weight="bold" /></>}
                         </Button>
                       </div>
                     </m.section>
-                  ) : !applied || !linhas ? (
+                  ) : !respondendo ? (
                     <m.section key="ia" aria-labelledby="s2" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className="flex flex-1 flex-col gap-4 px-4 pt-3 pb-4 *:shrink-0 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:py-5">
-                        <Etapas nomes={etapas} atual={2} />
+                      <div className={cn("flex flex-1 flex-col gap-4 px-4 pt-3 pb-4 sm:px-6 lg:min-h-0 lg:[justify-content:safe_center] lg:gap-5 lg:overflow-y-auto lg:py-6", COLUNA)}>
                         <div>
                           <h2 id="s2" ref={headingRef} tabIndex={-1} className={TITULO}>Mande para a sua IA</h2>
-                          <p className="mt-1.5 text-muted-foreground lg:text-[1.0625rem]">
-                            {medindo ? "Medindo a peça para montar o pedido…" : isExample ? "Com o seu arquivo, você manda o pedido para a sua IA e traz a resposta. Aqui, ela já está pronta." : "Já medimos a peça e preparamos o pedido. Cole lá, copie a resposta e volte aqui."}
+                          <p className="mt-1.5 text-muted-foreground">
+                            {medindo ? "Medindo a peça para montar o pedido…" : isExample ? "Com o seu arquivo, você manda este pedido para a sua IA. Aqui, a resposta já está pronta." : "Já medimos a peça e preparamos o pedido. Cole na sua IA e volte com a resposta."}
                           </p>
                         </div>
                         {!isExample && (
@@ -966,28 +970,15 @@ export default function App() {
                             </div>
                           </fieldset>
                         )}
-                        {applyError && (
-                          <Alert variant="destructive">
-                            <WarningOctagon weight="duotone" />
-                            <AlertTitle>Não consegui ler a resposta</AlertTitle>
-                            <AlertDescription>{applyError}</AlertDescription>
-                          </Alert>
-                        )}
-                        {aMao && (
-                          <Field className="gap-2">
-                            <Label htmlFor="paste" className="text-base font-medium">Cole aqui a resposta da sua IA</Label>
-                            <Textarea id="paste" value={paste} spellCheck={false} autoComplete="off" onChange={(e) => setPaste(e.target.value)} className="field-sizing-fixed h-28 resize-none lg:h-20 rounded-xl bg-background/60 text-base md:text-base lg:text-sm dark:bg-background/60" />
-                          </Field>
-                        )}
-                        {!medindo && (!aMao || inteiro) && (
-                          <div className="flex min-h-36 flex-1 flex-col overflow-hidden rounded-xl border border-hairline-strong bg-background/50">
+                        {!medindo && (
+                          <div className={cn("flex min-h-36 flex-1 flex-col overflow-hidden rounded-xl border border-hairline-strong bg-background/50", inteiro ? "lg:flex-[0_1_34rem]" : "lg:flex-[0_1_17rem]")}>
                             <div className="flex min-h-11 items-center justify-between gap-3 border-b border-hairline pl-4">
                               <span className="text-[0.9375rem] font-medium">Seu pedido</span>
                               <Button variant="ghost" className="h-11 px-4 text-muted-foreground hover:text-foreground" onClick={() => setInteiro(!inteiro)}>{inteiro ? "Ver menos" : "Ver inteiro"}</Button>
                             </div>
                             <div className="relative flex-1">
                               {inteiro ? (
-                                <textarea id="summary" readOnly value={summary} aria-label="Pedido para a IA" spellCheck={false} className="absolute inset-0 size-full resize-none bg-transparent px-4 py-3 font-mono text-[0.8125rem] leading-relaxed text-muted-foreground outline-none" />
+                                <textarea id="summary" readOnly onCopy={() => setMandou(true)} value={summary} aria-label="Pedido para a IA" spellCheck={false} className="absolute inset-0 size-full resize-none bg-transparent px-4 py-3 font-mono text-[0.8125rem] leading-relaxed text-muted-foreground outline-none" />
                               ) : (
                                 // Sem seleção: copiar daqui levaria o pedido incompleto
                                 <div tabIndex={0} role="region" aria-label="Parte do pedido" className="absolute inset-0 overflow-y-auto px-4 py-3 font-mono text-[0.8125rem] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:ring-inset">{previa}</div>
@@ -995,44 +986,67 @@ export default function App() {
                             </div>
                           </div>
                         )}
-                        {!isExample && !medindo && (
-                          <div className="flex items-center gap-3 rounded-xl border border-dashed border-input p-3 pl-5 max-lg:hidden">
-                            <span className="grid flex-1">
-                              <span className="font-medium">Já tem a resposta?</span>
-                              <span className="text-sm text-muted-foreground">Copie lá e cole aqui.</span>
-                            </span>
-                            {botaoColar}
-                          </div>
-                        )}
                       </div>
                       <div className={cn(RODAPE, "grid-cols-1 gap-2")}>
                         {isExample || medindo ? (
-                          <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={() => conferir(RESPOSTA_EXEMPLO)} disabled={medindo}>
+                          <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={() => { setPaste(RESPOSTA_EXEMPLO); responder() }} disabled={medindo}>
                             {medindo && <CircleNotch weight="bold" className="animate-spin" />}
                             {medindo ? "Medindo a peça…" : "Ver a resposta de exemplo"}
                           </Button>
                         ) : (
                           <>
-                            <Button size="lg" variant={copiado ? "outline" : "default"} className={cn("h-13 rounded-xl text-base max-[359px]:px-2 max-[359px]:text-[0.9375rem]", !copiado && "btn-hot")} asChild>
+                            <Button size="lg" variant={mandou ? "outline" : "default"} className={cn("h-13 rounded-xl text-base lg:h-12 max-[359px]:px-2 max-[359px]:text-[0.9375rem]", !mandou && "btn-hot")} asChild>
                               <a href={iaAtual.href} target="_blank" rel="noopener noreferrer" onClick={copiarPedido}>
                                 {copiado ? <Check weight="bold" /> : <Copy weight="bold" />}
                                 {copiado ? "Copiado. Abrir de novo" : `Copiar pedido e abrir o ${iaNome}`}
                               </a>
                             </Button>
-                            {/* No celular, colar fica junto do polegar */}
-                            <div className="grid lg:hidden">{botaoColar}</div>
+                            {mandou && (
+                              <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={responder}>
+                                Já tenho a resposta <ArrowRight weight="bold" />
+                              </Button>
+                            )}
                           </>
                         )}
                       </div>
                     </m.section>
+                  ) : !applied || !linhas ? (
+                    <m.section key="resposta" aria-labelledby="s3" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+                      <div className={cn("flex flex-1 flex-col gap-4 px-4 pt-3 pb-4 sm:px-6 lg:min-h-0 lg:[justify-content:safe_center] lg:gap-5 lg:overflow-y-auto lg:py-6", COLUNA)}>
+                        <div>
+                          <h2 id="s3" ref={headingRef} tabIndex={-1} className={TITULO}>Cole a resposta</h2>
+                          <p className="mt-1.5 text-muted-foreground">
+                            {isExample ? "Esta é a resposta de exemplo. Com o seu arquivo, você cola aqui a da sua IA." : `Copie a resposta inteira do ${iaNome} e toque no botão abaixo.`}
+                          </p>
+                        </div>
+                        {applyError && (
+                          <Alert variant="destructive">
+                            <WarningOctagon weight="duotone" />
+                            <AlertTitle>Não consegui ler a resposta</AlertTitle>
+                            <AlertDescription>{applyError}</AlertDescription>
+                          </Alert>
+                        )}
+                        <Textarea id="paste" aria-label="Resposta da sua IA" placeholder="Se o botão não colar, cole aqui." value={paste} spellCheck={false} autoComplete="off" onChange={(e) => setPaste(e.target.value)} className="field-sizing-fixed min-h-36 flex-1 resize-none rounded-xl bg-background/60 px-4 py-3 text-base md:text-base lg:flex-[0_1_17rem] lg:text-sm dark:bg-background/60" />
+                      </div>
+                      <div className={RODAPE}>
+                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={() => (paste.trim() ? conferir(paste) : colar())}>
+                          {paste.trim() ? <>Conferir resposta <ArrowRight weight="bold" /></> : <><ClipboardText weight="bold" /> Colar a resposta</>}
+                        </Button>
+                        {/* Só abre, sem copiar: copiar o pedido de novo apagaria a resposta que a pessoa acabou de copiar */}
+                        {!isExample && (
+                          <a href={iaAtual.href} target="_blank" rel="noopener noreferrer" className="mx-auto -mb-1.5 flex min-h-11 items-center rounded px-3 text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                            Abrir o {iaNome} de novo
+                          </a>
+                        )}
+                      </div>
+                    </m.section>
                   ) : (
-                    <m.section key="conferir" aria-labelledby="s3" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className="flex-1 px-4 pt-3 pb-4 sm:px-6 lg:overflow-y-auto lg:px-8 lg:py-5">
-                        <Etapas nomes={etapas} atual={3} />
-                        <h2 id="s3" ref={headingRef} tabIndex={-1} className={cn(TITULO, "lg:mt-4")}>
+                    <m.section key="conferir" aria-labelledby="s4" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+                      <div className={cn("flex-1 px-4 pt-3 pb-4 sm:px-6 lg:overflow-y-auto lg:py-6", COLUNA)}>
+                        <h2 id="s4" ref={headingRef} tabIndex={-1} className={TITULO}>
                           {downloaded ? "Arquivo baixado." : linhas.length ? "Escolha o que fica" : "Já está bem ajustado."}
                         </h2>
-                        <p className="mt-1.5 text-muted-foreground lg:text-[1.0625rem]">
+                        <p className="mt-1.5 text-muted-foreground">
                           {downloaded
                             ? auto.swap ? "Antes de imprimir, siga o aviso abaixo." : "Agora abra no Bambu Studio e clique em fatiar."
                             : linhas.length
@@ -1106,13 +1120,13 @@ export default function App() {
                       </div>
                       <div className={RODAPE}>
                         {isExample || !linhas.length ? (
-                          <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={() => fileInput.current?.click()}>
+                          <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={() => fileInput.current?.click()}>
                             <UploadSimple weight="bold" />
                             {isExample ? "Agora com o meu arquivo" : "Otimizar outro arquivo"}
                           </Button>
                         ) : (
                           <>
-                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={download} disabled={busy || !marcadas.length}>
+                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={download} disabled={busy || !marcadas.length}>
                               {busy ? <CircleNotch weight="bold" className="animate-spin" /> : <DownloadSimple weight="bold" />}
                               {busy ? "Gerando…" : !marcadas.length ? "Marque pelo menos uma" : downloaded ? "Baixar de novo" : marcadas.length === 1 ? "Baixar com 1 mudança" : `Baixar com ${marcadas.length} mudanças`}
                             </Button>
