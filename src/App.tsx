@@ -32,6 +32,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { Duvidas, Footer } from "@/components/faq"
 import { Parceiro } from "@/components/parceiro"
 import { cn } from "@/lib/utils"
+import { esquecerPassos, esquecerTudo, guardarArquivo, guardarPassos, lerAndamento } from "@/lib/andamento"
 import { track } from "@/lib/analytics"
 import { ConsentBanner } from "@/components/consent-banner"
 import { applyChanges, brandOf, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, otherBrand, PLATES, slicer, swapFilament, swapPlate, type Materiais, type Project } from "@/lib/threemf"
@@ -364,6 +365,9 @@ export default function App() {
   const [downloaded, setDownloaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [ia, setIa] = useState(false)
+  const [descartar, setDescartar] = useState(false) // tocou em "Otimizar outro arquivo" sem ter baixado
+  const [arquivoId, setArquivoId] = useState(0) // 0: nada para guardar (sem arquivo ou exemplo)
+  const [pronto, setPronto] = useState(false) // já procurou o que ficou guardado
 
   const worker = useRef<Worker | null>(null)
   const [inteiro, setInteiro] = useState(false)
@@ -508,10 +512,11 @@ export default function App() {
   const passoAtual = useRef(passo)
   passoAtual.current = passo
   useEffect(() => {
+    if (!pronto) return // ao recarregar, espera voltar ao passo em que a pessoa estava
     const noHistorico = passoDoHistorico()
     for (let n = noHistorico + 1; n <= passo; n++) if (n > 1) history.pushState({ passo: n }, "", "#ferramenta")
     if (passo > 0 && passo < noHistorico) history.go(passo - noHistorico)
-  }, [passo])
+  }, [passo, pronto])
   const irParaPasso = useRef<(n: number) => void>(() => {})
   irParaPasso.current = (n) => {
     const agora = passoAtual.current
@@ -523,6 +528,7 @@ export default function App() {
     }
     focusOnEnter.current = true
     setDownloaded(false)
+    setDescartar(false)
     setApplied(n === 4)
     setRespondendo(n >= 3)
     setIa(n >= 2)
@@ -558,6 +564,7 @@ export default function App() {
     setApplyError("")
     setRemoveOv(false)
     setDownloaded(false)
+    setDescartar(false)
     setCopiado(false)
     setMandou(false)
     setRespondendo(false)
@@ -567,6 +574,8 @@ export default function App() {
   /** Volta para a primeira etapa sem nada da peça anterior. Só a IA fica: é da pessoa. */
   function recomecar() {
     focusOnEnter.current = true
+    esquecerTudo()
+    setArquivoId(0)
     limparIa()
     setIa(false)
     setProject(null)
@@ -609,10 +618,56 @@ export default function App() {
     if (u === "outro") requestAnimationFrame(() => focarCampo("fUso"))
   }
 
+  // Se o celular recarregar a página durante a ida à IA, a pessoa volta para onde estava (Junior, 24/12/2026).
+  const temArquivo = useRef(false)
+  useEffect(() => {
+    void (async () => {
+      const g = await lerAndamento()
+      try {
+        const p = g && (await openProject(g.buf))
+        if (!g || !p || temArquivo.current) return // já escolheu outro arquivo enquanto isso
+        setProject(p)
+        setArquivoId(g.id)
+        setFileName(g.nome)
+        setMinha(g.minha)
+        setMeuBico(g.meuBico)
+        setPlaca(g.placa)
+        setUso(g.uso)
+        setUsoTexto(g.usoTexto)
+        setMarca(g.marca)
+        setMaterial(g.material)
+        setPecas(g.pecas)
+        setIa(g.ia)
+        setMandou(g.mandou)
+        setRespondendo(g.respondendo)
+        setApplied(g.applied)
+        setPaste(g.paste)
+        setLinhas(g.linhas)
+        setFora(g.fora)
+        setRemoveOv(g.removeOv)
+      } catch {
+        esquecerTudo()
+      } finally {
+        setPronto(true)
+      }
+    })()
+  }, [])
+  const guardar = !!arquivo && !medindo && !falta && !downloaded
+  useEffect(() => {
+    if (!arquivoId) return
+    if (guardar) guardarPassos({ id: arquivoId, nome: fileName, minha, meuBico, placa, uso, usoTexto, marca, material, pecas, ia, mandou, respondendo, applied, paste, linhas, fora, removeOv })
+    else esquecerPassos()
+  }, [guardar, arquivoId, fileName, minha, meuBico, placa, uso, usoTexto, marca, material, pecas, ia, mandou, respondendo, applied, paste, linhas, fora, removeOv])
+
   async function handleBuffer(buf: ArrayBuffer, name: string, example: boolean) {
     setFileError("")
     try {
       const p = await openProject(buf)
+      temArquivo.current = true
+      const id = example ? 0 : Date.now()
+      if (id) guardarArquivo(id, buf)
+      else esquecerTudo()
+      setArquivoId(id)
       setProject(p)
       setFileName(name)
       setIsExample(example)
@@ -714,6 +769,7 @@ export default function App() {
       const blob = await buildModified(project, marcadas, { removeOverrides: removeOv && comAjusteProprio.length > 0 })
       saveBlob(blob, fileName.replace(/\.3mf$/i, "") + "-ajustado.3mf")
       setDownloaded(true)
+      setDescartar(false)
       headingRef.current?.focus() // rola até "Arquivo baixado.", que diz o que fazer agora
       track("3mf_baixado", { alteracoes: marcadas.length, modo: "ia" })
     } catch (e) {
@@ -1261,7 +1317,10 @@ export default function App() {
                               {busy ? <CircleNotch weight="bold" className="animate-spin" /> : <DownloadSimple weight="bold" />}
                               {busy ? "Gerando…" : !podeBaixar ? "Marque pelo menos uma mudança" : downloaded ? "Baixar de novo" : !marcadas.length ? (project?.swapped ? `Baixar em ${material}` : "Baixar com a placa trocada") : marcadas.length === 1 ? "Baixar com 1 mudança" : `Baixar com ${marcadas.length} mudanças`}
                             </Button>
-                            <LinkAcao className="mx-auto -mb-1.5 block" onClick={recomecar}>Otimizar outro arquivo</LinkAcao>
+                            <div className="-mb-1.5 flex items-center justify-center gap-2 text-sm text-warn">
+                              <span role="status">{descartar && "Você ainda não baixou."}</span>
+                              <LinkAcao onClick={() => (downloaded || descartar ? recomecar() : setDescartar(true))}>{descartar ? "Descartar" : "Otimizar outro arquivo"}</LinkAcao>
+                            </div>
                           </>
                         )}
                       </div>

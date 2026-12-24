@@ -23,7 +23,7 @@ const QA: [string, string][] = [
   ],
   [
     "Meu arquivo vai para algum servidor?",
-    "Não. Ele é lido e ajustado dentro do seu navegador. Só um texto com o nome do arquivo, as medidas e as configurações vai para a sua IA, e é você quem copia e cola.",
+    "Não. Ele é lido e ajustado dentro do seu navegador. Só um texto com o nome do arquivo, as medidas e as configurações vai para a sua IA, e é você quem copia e cola. Para você não perder o que fez se a página recarregar, guardamos o arquivo no seu aparelho. Ele vale por 2 horas e é apagado quando você começa outro ou na próxima visita depois disso.",
   ],
   [
     "Tem custo?",

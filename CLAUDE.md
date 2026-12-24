@@ -101,6 +101,10 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
   - O aviso de outra impressora e os da peça aparecem só no Conferir.
   - "Otimizar outro arquivo" e "Agora com o meu arquivo" voltam para Sua peça com tudo limpo (pedido do Junior, 24/12/2026); só a IA escolhida fica. "Trocar", no primeiro passo, continua abrindo a escolha do arquivo e mantém as respostas.
   - O exemplo usa uma resposta pronta (`RESPOSTA_EXEMPLO`), porque ali não há o que mandar para a IA.
+- **Andamento guardado no aparelho** (`src/lib/andamento.ts`, pedido do Junior, 24/12/2026): se o celular recarregar a página na ida à IA, a pessoa volta para o mesmo passo. O arquivo e as respostas ficam no IndexedDB (`fatio`), por 2 horas, sem ir para servidor nenhum.
+  - Só guarda com o primeiro passo todo respondido, e apaga ao começar outro ou (as etapas) ao baixar. Assim, os campos continuam começando em "Selecione" para uma peça nova.
+  - Estado novo das etapas precisa entrar em `Andamento`, na volta e no `guardarPassos` do `App.tsx`.
+- **"Otimizar outro arquivo" sem ter baixado** (pedido do Junior, 24/12/2026): o primeiro toque só avisa, no lugar do link ("Você ainda não baixou. Descartar"); o segundo descarta.
 - **Imagem da peça** (23/12/2026): projeto com várias placas ou objetos mostra a capa (`Auxiliaries/.thumbnails/thumbnail_middle.png`, comum nos baixados do MakerWorld), a única imagem da peça montada; sem capa, mostra uma placa por vez, com setas, "Placa 1 de 4" e arrastar no celular. Descartado: todas as placas num quadriculado (o Junior não gostou, e esticava em monitor alto). Montar as partes sozinho não dá: o 3MF guarda onde cada uma está na mesa, não como se encaixam.
 - **Ajustes do Fatiô** (`autoAdjust`): entram na lista do Conferir e no pedido para a IA.
   - Tudo que o automático sugere passa pelo `evaluateChanges`, com os mesmos limites da resposta da IA.
@@ -142,3 +146,4 @@ Usado pelo `/conferir-site` com `npm run dev`, no celular (390px) e no desktop (
 7. Enviar um arquivo que não é 3MF mostra o erro embaixo da caixa de escolher o arquivo.
 8. Antes de escolher o arquivo, responder a impressora e "Outro": depois de escolher, as respostas continuam lá. Conferir também em janela alta (1692×1290) e em 1920×1080: o cartão fica no centro, sem encostar nas bordas, e só a barra do alto vai de ponta a ponta.
 9. Creality: arquivo da Bambu com a K1C escolhida mostra o aviso e o botão "Enviar outro arquivo"; trocar de marca limpa o bico e a placa que não servem; com arquivo da Creality, nenhum texto fala do Bambu Studio.
+10. Recarregar a página em cada passo, com o primeiro todo respondido: volta para o mesmo passo, com a mesma lista e o que foi desmarcado. Depois de baixar ou descartar, recarregar começa do zero.
