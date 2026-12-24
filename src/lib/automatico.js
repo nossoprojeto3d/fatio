@@ -110,7 +110,9 @@ function autoAdjust(p, use, pieces, printer) {
       + (newNozzle ? ' Depois, confira se a altura de camada ficou entre ' + mm(newNozzle * 0.2) + ' e ' + mm(newNozzle * 0.7) + ' mm.' : '')
     : '';
   // Aqui é o contrário da impressora: manter os valores modificados levaria a temperatura do filamento antigo para o novo.
-  const swapMaterial = newMaterial
+  const swapMaterial = p.noProfile
+    ? 'A Bambu não tem perfil de ' + newMaterial + ' para a sua impressora com esse bico, então deixamos o filamento como estava. Confira se ela aceita esse material antes de imprimir.'
+    : newMaterial
     ? (swapMachine ? 'Troque também o filamento' : 'Este arquivo foi feito para ' + madeWith.join(' e ') + '. No Bambu Studio, troque o filamento') + ' para ' + newMaterial
       + (swapMachine ? '' : ' antes de fatiar') + ': a temperatura vem dele. Se aparecer uma pergunta nessa troca, escolha "Descartar valor modificado".'
     : '';

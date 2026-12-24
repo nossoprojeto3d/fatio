@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { openProject, makeExample, buildModified, applyChanges, evaluateChanges, buildSummary } from "../src/lib/threemf.js"
+import { readFileSync } from "node:fs"
+import { openProject, makeExample, buildModified, applyChanges, evaluateChanges, buildSummary, swapFilament } from "../src/lib/threemf.js"
 import { analyze } from "../src/lib/analise.js"
 import { autoAdjust, guardAi, joinChanges, RULES } from "../src/lib/automatico.js"
 
@@ -269,4 +270,58 @@ test("lista única: uma linha por configuração, com o valor do arquivo como po
   // Só o que ficou marcado muda no arquivo; o resto sai com o valor de antes.
   const sai = await openProject(await (await buildModified(p, rows.filter((r) => r.on))).arrayBuffer())
   assert.deepEqual([sai.cfg.wall_loops, sai.cfg.enable_support, sai.cfg.sparse_infill_density], ["6", "1", p.cfg.sparse_infill_density])
+})
+
+const PERFIS = JSON.parse(readFileSync(new URL("../src/lib/materiais.json", import.meta.url)))
+
+test("trocar o material põe o perfil oficial no arquivo", async () => {
+  const { p, pecas } = await exemplo()
+  const c = swapFilament({ ...p, material: "PETG" }, PERFIS, "Bambu Lab A1")
+  assert.equal(c.swapped, "PLA")
+  assert.deepEqual(c.cfg.filament_type, ["PETG", "PETG", "PETG", "PETG"])
+  assert.deepEqual(c.cfg.filament_settings_id, Array(4).fill("Generic PETG @BBL A1"))
+  assert.deepEqual(c.cfg.nozzle_temperature, ["255", "255", "255", "255"])
+  assert.deepEqual(c.cfg.filament_colour, p.cfg.filament_colour)
+  assert.equal(p.cfg.nozzle_temperature[0], "220") // o arquivo aberto não muda
+  // Já convertido: sem aviso de troca, e a temperatura volta a ser ajustável, na faixa do PETG
+  assert.equal(autoAdjust(c, "dia", pecas, "Bambu Lab A1").swap, "")
+  const temp = (v) => evaluateChanges(c, [{ chave: "nozzle_temperature", valor: v, motivo: "x" }])[0].status
+  assert.deepEqual([temp(245), temp(210), temp(290)], ["change", "bad", "bad"])
+  assert.match(buildSummary(c, { brand: "x", use: "x" }, "a.3mf"), /já trocou para PETG/)
+  const sai = await openProject(new Uint8Array(await (await buildModified(c, [])).arrayBuffer()))
+  assert.deepEqual(sai.cfg.filament_type, c.cfg.filament_type)
+})
+
+test("trocar o material apaga o que era mudança sobre o filamento antigo e refaz as listas por tipo de bico", async () => {
+  const { p } = await exemplo()
+  const cfg = { ...p.cfg, printer_model: "Bambu Lab P1S", filament_type: ["PLA", "PLA"], filament_settings_id: ["a", "b"], nozzle_temperature: ["200", "200"],
+    filament_self_index: ["1", "2"], filament_extruder_variant: ["Direct Drive Standard", "Direct Drive Standard"],
+    different_settings_to_system: ["wall_loops", "nozzle_temperature", "fan_max_speed", ""], inherits_group: ["x", "y", "z", "w"] }
+  const c = swapFilament({ ...p, cfg, material: "PC" }, PERFIS, "").cfg
+  assert.deepEqual(c.different_settings_to_system, ["wall_loops", "", "", ""])
+  assert.deepEqual(c.inherits_group, ["x", "", "", "w"])
+  assert.deepEqual(c.filament_self_index, ["1", "1", "2", "2"])
+  assert.equal(c.nozzle_temperature.length, 4)
+})
+
+test("na dúvida, o material do arquivo não é trocado", async () => {
+  const { p, pecas } = await exemplo()
+  const fica = (cfg, material = "PETG", mais = {}) => {
+    const q = { ...p, ...mais, cfg: { ...p.cfg, ...cfg }, material }, r = swapFilament(q, PERFIS, mais.printer)
+    assert.equal(r.swapped, undefined)
+    assert.equal(r.cfg, q.cfg)
+    return r
+  }
+  fica({}, "")
+  fica({}, "PLA")
+  fica({ filament_type: ["PLA", "PETG", "PLA", "PLA"] }) // misturado
+  fica({ filament_is_support: ["0", "1", "0", "0"] })
+  fica({ nozzle_diameter: ["0.4", "0.4"], printer_model: "Bambu Lab H2D" }) // dois bicos
+  fica({ nozzle_volume_type: ["High Flow"] })
+  fica({ printer_model: "Outra marca" })
+  assert.equal(swapFilament({ ...p, material: "PETG" }, null).swapped, undefined) // a tabela não carregou
+  // Sem perfil da Bambu: TPU no bico 0.2, ABS na A1 mini (a escolhida, mesmo com o arquivo sendo da A1)
+  assert.equal(fica({}, "TPU", { nozzle: "0.2" }).noProfile, true)
+  const mini = fica({}, "ABS", { printer: "Bambu Lab A1 mini" })
+  assert.match(autoAdjust(mini, "dia", pecas, "Bambu Lab A1").swap, /não tem perfil de ABS/)
 })

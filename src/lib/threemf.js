@@ -346,6 +346,33 @@ const byNozzle = (p, key) => otherNozzle(p) && NOZZLE_KEYS.test(key) && !FAN_KEY
 const otherMaterial = p => !!p.material && materials(p.cfg).length > 0 && materials(p.cfg).join() !== p.material;
 /** Temperatura, mesa, ventoinha e vazão são do filamento: com outro, vale o perfil dele no Bambu Studio. */
 const byMaterial = (p, key) => otherMaterial(p) && FILAMENT_KEYS.has(key);
+/** Põe no projeto o perfil oficial da Bambu para p.material (table: materiais.json, feito por scripts/materiais.py).
+    printer é a impressora escolhida. Na dúvida, devolve o projeto como veio, e vale o aviso de trocar no Bambu Studio. */
+function swapFilament(p, table, printer) {
+  if (!table || !otherMaterial(p)) return p;
+  const c = p.cfg, d = detect(p), of = (model, nozzle) => table.impressoras[model]?.[nozzle];
+  const wanted = of(printer || d.printer, p.nozzle || d.nozzle);
+  if (wanted && !wanted[p.material]) return { ...p, noProfile: true };
+  const name = of(d.printer, d.nozzle)?.[p.material], prof = table.perfis[name], n = asList(c.filament_settings_id).length;
+  if (!wanted || !prof || !n || asList(c.nozzle_diameter).length !== 1 || asList(c.nozzle_volume_type).some(v => v !== 'Standard')) return p;
+  // Material misturado ou de suporte: um perfil só para todos estragaria a combinação.
+  if (materials(c).length !== 1 || asList(c.filament_is_support).some(v => String(v) === '1')) return p;
+  if (asList(c.filament_type).length !== n) return p;
+  const cfg = JSON.parse(JSON.stringify(c)), values = { ...table.base[p.material], ...prof.v }, times = v => Array.from({ length: n }, () => v).flat();
+  for (const [k, v] of Object.entries(values)) {
+    if (cfg[k] === undefined) continue; // versão antiga do Bambu Studio
+    if (!Array.isArray(cfg[k])) return p;
+    // Pode mudar de tamanho: há materiais com um valor por tipo de bico (normal, alto fluxo) e outros com um só.
+    cfg[k] = times(k.startsWith('filament_dev_') && cfg[k].length === n ? v.slice(0, 1) : v);
+  }
+  if (cfg.filament_self_index !== undefined) cfg.filament_self_index = Array.from({ length: n }, (_, i) => values.filament_extruder_variant.map(() => String(i + 1))).flat();
+  cfg.filament_settings_id = times([name]);
+  if (cfg.filament_ids !== undefined) cfg.filament_ids = times([prof.id]);
+  // Sem isto, o Bambu Studio leria os valores novos como mudança feita sobre o perfil antigo.
+  for (const k of ['different_settings_to_system', 'inherits_group'])
+    if (Array.isArray(cfg[k])) cfg[k] = cfg[k].map((v, i) => i >= 1 && i <= n ? '' : v);
+  return { ...p, cfg, swapped: materials(c)[0] };
+}
 
 /* ---------- Resumo para a IA ---------- */
 const ASK = 'Preciso ajustar as configurações de um projeto do Bambu Studio antes de fatiar.';
@@ -370,6 +397,7 @@ function buildSummary(p, f, fileName, found) {
   if (f.printer && d.printer && f.printer !== d.printer) L.push('Atenção: o arquivo foi feito para ' + d.printer + ' e a pessoa vai trocar a impressora no Bambu Studio. Sugira valores que sirvam na ' + f.printer + '.');
   if (otherNozzle(p)) L.push('Atenção: o arquivo foi feito para bico ' + d.nozzle + ' mm e a pessoa usa bico ' + p.nozzle + ' mm. Alturas de camada, paredes, camadas do topo e da base, velocidades e vazão virão do perfil do bico novo no Bambu Studio: não mude essas chaves.');
   if (otherMaterial(p)) L.push('Atenção: o arquivo foi feito com ' + materials(p.cfg).join(' e ') + ' e a pessoa vai imprimir tudo em ' + p.material + '. Temperaturas, ventoinha e vazão virão do perfil do filamento novo no Bambu Studio: não mude essas chaves. Sugira o resto pensando em ' + p.material + '.');
+  if (p.swapped) L.push('Atenção: o arquivo foi feito com ' + p.swapped + ' e o app já trocou para ' + p.material + ', com o perfil genérico oficial da Bambu. As temperaturas, a ventoinha e a vazão abaixo já são de ' + p.material + ': ajuste para a marca, se ela recomendar outro valor.');
   L.push('Marca do filamento: ' + (f.brand === 'Outros' ? 'não listada (use um perfil genérico e conservador)' : f.brand));
   L.push('Uso da peça: ' + f.use);
   if (p.cfg.curr_bed_type) L.push('Mesa em uso: ' + p.cfg.curr_bed_type + ' (só a temperatura desta mesa vale)');
@@ -555,4 +583,4 @@ async function makeExample() {
   return await new Blob(writeZip(items)).arrayBuffer();
 }
 
-export { otherNozzle, otherMaterial, openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };
+export { otherNozzle, otherMaterial, swapFilament, openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };

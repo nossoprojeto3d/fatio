@@ -34,7 +34,7 @@ import { Parceiro } from "@/components/parceiro"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { ConsentBanner } from "@/components/consent-banner"
-import { applyChanges, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, type Project } from "@/lib/threemf"
+import { applyChanges, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, swapFilament, type Materiais, type Project } from "@/lib/threemf"
 import { autoAdjust, guardAi, joinChanges, RULES, USES, type Linha, type Peca, type UseId } from "@/lib/automatico"
 
 // A cena 3D é pesada (Three.js): carrega à parte, depois do resto da página.
@@ -354,6 +354,11 @@ export default function App() {
   const [mandou, setMandou] = useState(false) // já copiou o pedido (até à mão): só então dá para ir à resposta
   const [respondendo, setRespondendo] = useState(false)
   const [paste, setPaste] = useState("")
+  const [perfis, setPerfis] = useState<Materiais | null>(null)
+  useEffect(() => {
+    // Sem a tabela (rede caiu), o Conferir manda trocar o filamento no Bambu Studio.
+    import("@/lib/materiais.json").then((m) => setPerfis(m.default as unknown as Materiais), () => {})
+  }, [])
   const [linhas, setLinhas] = useState<Linha[] | null>(null) // null: a IA ainda não respondeu
   const [fora, setFora] = useState<string[]>([]) // "chave: motivo" do que a IA pediu e não entrou
   const [applied, setApplied] = useState(false)
@@ -450,7 +455,10 @@ export default function App() {
   }, [])
 
   // O exemplo é sempre do bico e do material dele
-  const project = useMemo(() => arquivo && { ...arquivo, nozzle: isExample ? "" : meuBico, material: isExample ? "" : material }, [arquivo, isExample, meuBico, material])
+  const project = useMemo(
+    () => arquivo && swapFilament({ ...arquivo, nozzle: isExample ? "" : meuBico, material: isExample ? "" : material }, perfis, minha),
+    [arquivo, isExample, meuBico, material, perfis, minha]
+  )
   const lido = useMemo(() => (project ? detect(project) : null), [project])
   // O exemplo é sempre da impressora dele: não faz sentido avisar para trocar.
   const impressora = (!isExample && minha) || lido?.printer || ""
@@ -482,6 +490,7 @@ export default function App() {
   useEffect(() => () => imagens.forEach((u) => URL.revokeObjectURL(u)), [imagens])
 
   const marcadas = linhas?.filter((l) => l.on) ?? []
+  const podeBaixar = marcadas.length > 0 || !!project?.swapped // trocar o material já é uma mudança
   const comAjusteProprio = marcadas.filter((l) => l.conflicts.length > 0)
   const iaAtual = IAS.find((a) => a.nome === iaNome)!
 
@@ -694,7 +703,7 @@ export default function App() {
   }
 
   async function download() {
-    if (!project || !marcadas.length) return
+    if (!project || !podeBaixar) return
     setBusy(true)
     try {
       const blob = await buildModified(project, marcadas, { removeOverrides: removeOv && comAjusteProprio.length > 0 })
@@ -1125,14 +1134,17 @@ export default function App() {
                     <m.section key="conferir" aria-labelledby="s4" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
                       <div className={cn("flex-1 px-4 pt-1 pb-4 sm:px-6 lg:overflow-y-auto lg:py-6", COLUNA)}>
                         <h2 id="s4" ref={headingRef} tabIndex={-1} className={TITULO}>
-                          {downloaded ? "Arquivo baixado." : linhas.length ? "Confira e escolha o que fica" : "Já está bem ajustado."}
+                          {downloaded ? "Arquivo baixado." : linhas.length ? "Confira e escolha o que fica" : project?.swapped ? "O material já foi trocado." : "Já está bem ajustado."}
                         </h2>
                         <p className="mt-1.5 text-muted-foreground">
                           {downloaded
                             ? auto.swap ? "Antes de fatiar, siga o aviso abaixo." : "Agora abra no Bambu Studio e clique em fatiar."
                             : linhas.length
                               ? `Fatiô e ${isExample ? "a IA do exemplo" : "sua IA"} sugeriram ${linhas.length === 1 ? "1 mudança" : `${linhas.length} mudanças`}.`
-                              : "O Fatiô e a sua IA não encontraram nada para mudar. Pode usar o seu arquivo como está."}
+                              : project?.swapped
+                                ? "Fora isso, o Fatiô e a sua IA não encontraram nada para mudar."
+                                : "O Fatiô e a sua IA não encontraram nada para mudar. Pode usar o seu arquivo como está."}
+                          {project?.swapped && !downloaded && ` Já trocamos o material do arquivo, de ${project.swapped} para ${material}.`}
                         </p>
                         {auto.swap && <Aviso>{auto.swap}</Aviso>}
                         {auto.warnings.map((w) => <Aviso key={w}>{w}</Aviso>)}
@@ -1200,16 +1212,16 @@ export default function App() {
                         )}
                       </div>
                       <div className={RODAPE}>
-                        {isExample || !linhas.length ? (
+                        {isExample || (!linhas.length && !project?.swapped) ? (
                           <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={recomecar}>
                             <UploadSimple weight="bold" />
                             {isExample ? "Agora com o meu arquivo" : "Otimizar outro arquivo"}
                           </Button>
                         ) : (
                           <>
-                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={download} disabled={busy || !marcadas.length}>
+                            <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={download} disabled={busy || !podeBaixar}>
                               {busy ? <CircleNotch weight="bold" className="animate-spin" /> : <DownloadSimple weight="bold" />}
-                              {busy ? "Gerando…" : !marcadas.length ? "Marque pelo menos uma mudança" : downloaded ? "Baixar de novo" : marcadas.length === 1 ? "Baixar com 1 mudança" : `Baixar com ${marcadas.length} mudanças`}
+                              {busy ? "Gerando…" : !podeBaixar ? "Marque pelo menos uma mudança" : downloaded ? "Baixar de novo" : !marcadas.length ? `Baixar em ${material}` : marcadas.length === 1 ? "Baixar com 1 mudança" : `Baixar com ${marcadas.length} mudanças`}
                             </Button>
                             <LinkAcao className="mx-auto -mb-1.5 block" onClick={recomecar}>Otimizar outro arquivo</LinkAcao>
                           </>

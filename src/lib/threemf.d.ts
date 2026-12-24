@@ -24,6 +24,10 @@ export type Project = {
   nozzle?: string
   /** Tipo de filamento escolhido pela pessoa ("PETG"). Vazio: o do arquivo. */
   material?: string
+  /** Material que o arquivo tinha antes de o Fatiô trocar. */
+  swapped?: string
+  /** A Bambu não tem perfil deste material para a impressora e o bico escolhidos. */
+  noProfile?: boolean
   /** A capa do projeto (peça montada) ou uma imagem por placa. */
   thumbs: Blob[]
 }
@@ -36,6 +40,12 @@ export type Achados = {
   rules: string[]
 }
 export function buildSummary(p: Project, f: Pedido, fileName: string, found?: Achados): string
+export type Materiais = {
+  impressoras: Record<string, Record<string, Record<string, string>>>
+  base: Record<string, Record<string, string[]>>
+  perfis: Record<string, { id: string; v: Record<string, string[]> }>
+}
+export function swapFilament(p: Project, table: Materiais | null, printer?: string): Project
 export function extractJson(text: string): unknown
 export function evaluateChanges(p: Project, data: unknown): Change[]
 export function applyChanges(p: Project, accepted: Change[]): Project
