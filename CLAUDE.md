@@ -4,7 +4,7 @@ A versão anterior ao redesenho (Ajuste 3MF, página única) é o commit `4d1bf3
 
 O nome do app é **Fatiô** (com acento, como o Respondê). O repositório e a pasta local são `fatio` (antes `ajustes` e `ajuste-3mf`); a chave `ajuste3mf.prefs` do navegador não muda, para não perder as preferências de quem já usa.
 
-App web que ajusta projetos do Bambu Studio: lê o `.3mf`, mede a peça, monta um pedido para a IA da própria pessoa, junta a resposta com os ajustes dele e devolve um `-ajustado.3mf`. Tudo no navegador, sem servidor e sem chave de API.
+App web que ajusta projetos do Bambu Studio e do Creality Print: lê o `.3mf`, mede a peça, monta um pedido para a IA da própria pessoa, junta a resposta com os ajustes dele e devolve um `-ajustado.3mf`. Tudo no navegador, sem servidor e sem chave de API.
 Publicado em https://nossoprojeto3d.com.br/fatio/ (repositório `fatio`; os antigos `/ajustes/` e `/ajuste-3mf/` redirecionam pelo site principal, com `public/ajustes`, `public/ajuste-3mf` e o `404.astro` de lá). O README.md explica o fluxo completo.
 
 ## Stack
@@ -77,7 +77,15 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
   - A mesa respeita a menor entre a impressora do arquivo e a escolhida (`p.printer`): arquivo da A1 aberto por quem tem A1 mini fica em 80 °C.
   - Ao trocar a impressora, o Bambu Studio abre uma janela e "Descartar valor modificado" apaga os ajustes; por isso o aviso manda escolher "Usar valor modificado" (visto no código dele, `Tab.cpp` e `UnsavedChangesDialog.cpp`, e na tradução da versão 2.9; falta ver na tela).
   - O nome aparece sempre completo, com a marca ("Bambu Lab A1"): o Junior quer abrir para outras marcas depois de fechar esta fase (23/12/2026).
-  - Impressora nova da Bambu: acrescente em `IMPRESSORAS` no `App.tsx`, com o nome de `printer_model`.
+  - Impressora nova: acrescente em `IMPRESSORAS` no `App.tsx`, na marca dela, com o nome de `printer_model` sem a marca.
+- **Creality** (24/12/2026, primeira marca além da Bambu): uma lista só em "Sua impressora", separada por marca (opção A, escolhida pelo Junior). Descartados: campo "Marca da impressora" e dois botões de marca, que faziam rolar em 1440×730.
+  - A marca vem do nome da impressora (`brandOf`). `slicer(p)` diz o programa (Bambu Studio ou Creality Print) e entra em todo aviso, no pedido e na tela: não escreva "Bambu Studio" fixo em texto que depende do arquivo.
+  - **Arquivo de uma marca com impressora de outra não passa do primeiro passo** (`otherBrand`): a pessoa abre no programa da impressora dela, salva como projeto e envia de novo. Não sabemos se os ajustes sobreviveriam à troca de marca. Vale também para arquivo de marca não atendida.
+  - Só entra modelo com temperatura máxima publicada pela Creality (ficha, comparativo ou, na mesa da SE, KE e K1, o blog da loja dela). A Ender-3 V3 SE para em 260 °C no bico (`limitsFor`); as outras chegam a 300 ou mais. A mesa fica no teto de 100 °C, mesmo nas que vão além (Ender-3 V3 e K2 Pro 110, K2 Plus 120).
+  - `tree_organic` lá se chama `organic`, e com o nome errado ela usa o padrão sem avisar (`optionsOf`). Os outros valores foram conferidos no `PrintConfig.cpp` da CrealityPrint. Não existe `top_one_wall_type`.
+  - Placas: sem SuperTack, com Epóxi (`epoxy_resin_plate_temp`). "Customized Plate" ficou de fora, porque quase nenhum filamento traz a temperatura dela. Bicos por modelo em `bicosDe`, dos perfis do programa.
+  - Material: o Fatiô não troca dentro do arquivo, só avisa (a tabela `materiais.json` é da Bambu). Botões do programa: "Transferir" mantém os ajustes e "Descartar" apaga (da tradução dele; falta ver na tela).
+  - Conferido fatiando no Creality Print 7.3.3 pela linha de comando (`CrealityPrint --cli --slice 0 --need-gcode-file --outputdir DIR arquivo.3mf`; sem `--cli` ele abre a janela): K1C, Ender-3 V3 KE e Hi, com valores, suporte orgânico e a mesa das 5 placas lidos no G-code. Os projetos foram montados com os perfis oficiais: falta um arquivo real de cliente e uma impressão.
 - O input de arquivo não tem `accept` de propósito (o iPhone poderia bloquear o .3mf), e os campos têm 16px até 1024px (senão o iPhone dá zoom).
 - Objetivo do app (Junior, 23/12/2026): quem não sabe fatiar entra com o arquivo e sai com ele pronto, sem sair do Fatiô e **sem nenhum custo para nós** (nada de IA paga por nós nem servidor).
 - **A IA é obrigatória antes de ver qualquer ajuste** (Junior, 23/12/2026: "se ver a edição pronta vai ignorar e achar que tá pronto"). Os passos 1 a 3 não mostram ajuste, contagem nem botão de baixar, e nenhum texto diz que já está pronto. Substitui a direção "Já sai pronto" do mesmo dia.
@@ -132,3 +140,4 @@ Usado pelo `/conferir-site` com `npm run dev`, no celular (390px) e no desktop (
 6. Desmarcar um item muda a contagem, e o arquivo baixado mantém o valor original dele; sem nenhum marcado, o botão trava (menos quando o material foi trocado: "Baixar em PETG"). Baixar troca o título para "Arquivo baixado.".
 7. Enviar um arquivo que não é 3MF mostra o erro embaixo da caixa de escolher o arquivo.
 8. Antes de escolher o arquivo, responder a impressora e "Outro": depois de escolher, as respostas continuam lá. Conferir também em janela alta (1692×1290) e em 1920×1080: o cartão fica no centro, sem encostar nas bordas, e só a barra do alto vai de ponta a ponta.
+9. Creality: arquivo da Bambu com a K1C escolhida mostra o aviso e o botão "Enviar outro arquivo"; trocar de marca limpa o bico e a placa que não servem; com arquivo da Creality, nenhum texto fala do Bambu Studio.

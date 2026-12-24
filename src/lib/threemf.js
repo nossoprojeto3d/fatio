@@ -156,7 +156,8 @@ def('nozzle_temperature', 'Temperatura do bico', 'Temperatura', 'int', { min: 16
 def('nozzle_temperature_initial_layer', 'Temperatura do bico (1ª camada)', 'Temperatura', 'int', { min: 160, max: 300, unit: ' °C' });
 ['hot_plate_temp:Mesa lisa', 'hot_plate_temp_initial_layer:Mesa lisa (1ª camada)', 'textured_plate_temp:Mesa texturizada', 'textured_plate_temp_initial_layer:Mesa texturizada (1ª camada)',
  'cool_plate_temp:Mesa fria', 'cool_plate_temp_initial_layer:Mesa fria (1ª camada)', 'eng_plate_temp:Mesa engenharia', 'eng_plate_temp_initial_layer:Mesa engenharia (1ª camada)',
- 'supertack_plate_temp:Mesa SuperTack', 'supertack_plate_temp_initial_layer:Mesa SuperTack (1ª camada)'
+ 'supertack_plate_temp:Mesa SuperTack', 'supertack_plate_temp_initial_layer:Mesa SuperTack (1ª camada)',
+ 'epoxy_resin_plate_temp:Mesa epóxi', 'epoxy_resin_plate_temp_initial_layer:Mesa epóxi (1ª camada)'
 ].forEach(s => { const [k, l] = s.split(':'); def(k, 'Temperatura da ' + l.charAt(0).toLowerCase() + l.slice(1), 'Temperatura', 'int', { min: 0, max: 120, unit: ' °C' }); });
 def('fan_min_speed', 'Ventoinha mínima', 'Resfriamento', 'int', { min: 0, max: 100, unit: '%' });
 def('fan_max_speed', 'Ventoinha máxima', 'Resfriamento', 'int', { min: 0, max: 100, unit: '%' });
@@ -166,6 +167,16 @@ def('slow_down_layer_time', 'Tempo mínimo por camada', 'Resfriamento', 'int', {
 def('filament_max_volumetric_speed', 'Vazão máxima do filamento', 'Resfriamento', 'num', { min: 1, max: 40, unit: ' mm³/s' });
 def('enable_prime_tower', 'Torre de limpeza (prime tower)', 'Multicor', 'bool');
 def('prime_tower_width', 'Largura da torre de limpeza', 'Multicor', 'num', { min: 10, max: 100, unit: ' mm' });
+
+/** Marca pelo nome da impressora ("Creality K1C"). Vazio: marca que o Fatiô não atende. */
+const brandOf = name => ['Bambu Lab', 'Creality'].find(b => String(name || '').toLowerCase().startsWith(b.toLowerCase())) || '';
+const isCreality = p => brandOf(detect(p).printer) === 'Creality';
+/** O programa em que a pessoa vai abrir o arquivo. */
+const slicer = p => (isCreality(p) ? 'Creality Print' : 'Bambu Studio');
+/** O arquivo é de outra marca: os comandos da máquina e os perfis não servem, e o programa dela não conhece a impressora do arquivo. */
+const otherBrand = (p, printer) => !!printer && !!p.cfg.printer_model && brandOf(p.cfg.printer_model) !== brandOf(printer);
+/** A Creality chama de "organic" o suporte que a Bambu chama de "tree_organic"; com o nome errado ela usa o padrão, sem avisar. */
+const optionsOf = (p, spec) => (spec.key === 'support_style' && isCreality(p) ? spec.list.map(x => (x === 'tree_organic' ? 'organic' : x)) : spec.list);
 
 /* Limites que dependem do projeto, sempre do lado que protege a impressora e a peça. Cada valor numa chave
    por filamento tem o seu filamento: nas impressoras de dois bicos há mais de uma posição por filamento, e
@@ -177,18 +188,22 @@ function filamentAt(cfg, i, len) {
 }
 function limitsFor({ cfg, printer }, spec, i, len) {
   const { key } = spec, cur = Number(asList(cfg[key])[i]);
+  // Vale o menor limite entre a impressora do arquivo e a que a pessoa escolheu.
+  const machines = [cfg.printer_model || cfg.printer_settings_id, printer].join();
   if (/^nozzle_temperature/.test(key)) {
     const f = filamentAt(cfg, i, len);
     const lo = Number(asList(cfg.nozzle_temperature_range_low)[f]), hi = Number(asList(cfg.nozzle_temperature_range_high)[f]);
-    return lo > 0 && hi > lo
-      ? { min: Math.max(spec.min, lo), max: Math.min(spec.max, hi) }
-      : { min: Math.max(spec.min, cur - 20), max: Math.min(spec.max, cur + 20) };
+    const top = /Ender-3 V3 SE/i.test(machines) ? 260 : spec.max;
+    const r = lo > 0 && hi > lo
+      ? { min: Math.max(spec.min, lo), max: Math.min(top, hi) }
+      : { min: Math.max(spec.min, cur - 20), max: Math.min(top, cur + 20) };
+    if (r.min > r.max) throw new Error('O bico da sua impressora não chega a essa temperatura');
+    return r;
   }
   if (/_plate_temp/.test(key)) {
     // Zero quer dizer que o fabricante não indica esta mesa para o filamento.
     if (!cur) throw new Error('Esta mesa não é indicada para o filamento do projeto');
-    // Vale a menor entre a impressora do arquivo e a que a pessoa escolheu.
-    const top = /A1 mini/i.test([cfg.printer_model || cfg.printer_settings_id, printer].join()) ? 80 : 100;
+    const top = /A1 mini/i.test(machines) ? 80 : 100;
     if (cur - 15 > top) throw new Error('A mesa da sua impressora não chega a essa temperatura');
     return { min: Math.max(0, cur - 15), max: Math.min(top, cur + 15) };
   }
@@ -201,7 +216,7 @@ function limitsFor({ cfg, printer }, spec, i, len) {
   return spec;
 }
 
-function coerceOne(spec, v, cur, limits) {
+function coerceOne(spec, v, cur, limits, options) {
   const t = spec.type;
   if (t === 'bool') {
     const s = String(v).trim().toLowerCase();
@@ -213,8 +228,9 @@ function coerceOne(spec, v, cur, limits) {
     let s = String(v).trim();
     // O Bambu Studio chama de "zig-zag" o que a tela dele mostra como Rectilinear; com o outro nome ele usa cubic.
     if (spec.key === 'sparse_infill_pattern' && /^rectilinear$/i.test(s)) s = 'zig-zag';
-    const hit = spec.list.find(x => x.toLowerCase() === s.toLowerCase());
-    if (!hit) throw new Error('"' + s + '" não é aceito aqui. Opções: ' + spec.list.join(', '));
+    if (spec.key === 'support_style' && /^(tree_)?organic$/i.test(s)) s = options.find(x => /organic$/.test(x));
+    const hit = options.find(x => x.toLowerCase() === s.toLowerCase());
+    if (!hit) throw new Error('"' + s + '" não é aceito aqui. Opções: ' + options.join(', '));
     return hit;
   }
   const raw = String(v).trim().replace('%', '').replace(',', '.');
@@ -240,7 +256,7 @@ function coerce(spec, raw, p) {
   const { cfg } = p;
   raw = unwrap(raw);
   const before = cfg[spec.key], len = Array.isArray(before) ? before.length : 1;
-  const one = (v, i) => coerceOne(spec, v, asList(before)[i], () => limitsFor(p, spec, i, len));
+  const one = (v, i) => coerceOne(spec, v, asList(before)[i], () => limitsFor(p, spec, i, len), optionsOf(p, spec));
   if (Array.isArray(before)) {
     const perFilament = FILAMENT_KEYS.has(spec.key), nFil = asList(cfg.filament_type).length;
     if (!Array.isArray(raw)) {
@@ -295,10 +311,10 @@ async function openProject(buf) {
   let zip;
   try { zip = openZip(buf); } catch (e) { throw new Error('O arquivo não abriu como 3MF (' + e.message + '). Ele pode ter vindo incompleto: baixe ou salve de novo e tente outra vez.'); }
   const cfgE = findEntry(zip, CFG_PATH);
-  if (!cfgE) throw new Error('Este 3MF veio sem as configurações do Bambu Studio. Abra a peça lá, use Arquivo > Salvar projeto como e envie esse arquivo.');
+  if (!cfgE) throw new Error('Este 3MF veio sem as configurações. Abra a peça no programa da sua impressora (Bambu Studio ou Creality Print), use Arquivo > Salvar projeto como e envie esse arquivo.');
   let cfg;
-  try { cfg = JSON.parse(dec.decode(await readEntry(zip, cfgE))); } catch (_) { throw new Error('Não conseguimos ler as configurações deste projeto. Abra no Bambu Studio, salve de novo e envie o novo arquivo.'); }
-  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('Não conseguimos ler as configurações deste projeto. Abra no Bambu Studio, salve de novo e envie o novo arquivo.');
+  try { cfg = JSON.parse(dec.decode(await readEntry(zip, cfgE))); } catch (_) { throw new Error('Não conseguimos ler as configurações deste projeto. Abra no programa da sua impressora, salve de novo e envie o novo arquivo.'); }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('Não conseguimos ler as configurações deste projeto. Abra no programa da sua impressora, salve de novo e envie o novo arquivo.');
   const msE = findEntry(zip, MS_PATH);
   const modelXml = msE ? dec.decode(await readEntry(zip, msE)) : '';
   let app = '';
@@ -383,14 +399,15 @@ const PLATES = {
   'High Temp Plate': { key: 'hot_plate_temp', nome: 'Lisa' },
   'Cool Plate': { key: 'cool_plate_temp', nome: 'Fria' },
   'Supertack Plate': { key: 'supertack_plate_temp', nome: 'SuperTack' },
-  'Engineering Plate': { key: 'eng_plate_temp', nome: 'Engenharia' }
+  'Engineering Plate': { key: 'eng_plate_temp', nome: 'Engenharia' },
+  'Epoxy Resin Plate': { key: 'epoxy_resin_plate_temp', nome: 'Epóxi' } // só na Creality
 };
 const PLATE_BED = /[ \t]*<metadata key="bed_type" value="[^"]*"\s*\/>[ \t]*\r?\n?/g;
 /** Marca no projeto a placa que a pessoa usa (p.plate). Vale a temperatura que o filamento já traz para ela; se for 0,
     o Bambu Studio não deixa fatiar. Na dúvida, não mexe e avisa para escolher lá (plateManual). */
 function swapPlate(p, table) {
   if (!PLATES[p.plate]) return p;
-  const { cfg } = p, { key } = PLATES[p.plate], no = table && table.semPlaca[detect(p).printer];
+  const { cfg } = p, { key } = PLATES[p.plate], no = isCreality(p) ? [] : table && table.semPlaca[detect(p).printer];
   // Cada placa do projeto pode ter um tipo próprio, que valeria mais que a escolha.
   const modelXml = p.modelXml.replace(PLATE_BED, '');
   if (cfg.curr_bed_type === p.plate && modelXml === p.modelXml) return p;
@@ -399,13 +416,13 @@ function swapPlate(p, table) {
 }
 
 /* ---------- Resumo para a IA ---------- */
-const ASK = 'Preciso ajustar as configurações de um projeto do Bambu Studio antes de fatiar.';
+const ASK = 'Preciso ajustar as configurações de um projeto 3MF antes de fatiar.';
 /** O que o app aceita em cada chave deste projeto, para a IA não sugerir algo que seria recusado. */
 function allowed(p, k) {
   const spec = S[k], v = asList(p.cfg[k]);
   if (byNozzle(p, k) || byMaterial(p, k) || p.fixedLayers && /^(layer_height|initial_layer_print_height)$/.test(k)) return 'não mudar';
   if (spec.type === 'bool') return '0 ou 1';
-  if (spec.type === 'enum') return 'opções: ' + spec.list.join(', ');
+  if (spec.type === 'enum') return 'opções: ' + optionsOf(p, spec).join(', ');
   const each = v.map((_, i) => {
     try { const { min, max } = limitsFor(p, spec, i, v.length); return min + ' a ' + max; } catch (_) { return 'não mudar'; }
   });
@@ -413,15 +430,16 @@ function allowed(p, k) {
 }
 /** found: o que o Fatiô descobriu sozinho ({ pieces, applied, warnings, rules }), para a IA somar em vez de recomeçar. */
 function buildSummary(p, f, fileName, found) {
-  const d = detect(p), L = [];
+  const d = detect(p), L = [], prog = slicer(p);
   L.push(ASK);
+  L.push('Programa: ' + prog);
   L.push('');
   // Vale a impressora do arquivo, a não ser que a pessoa tenha escolhido outra na tela.
   L.push('Impressora: ' + (f.printer || d.printer || 'não informada') + ' | bico ' + (p.nozzle || d.nozzle || '?') + ' mm');
   L.push('Pense nesta máquina: tamanho da mesa, se é aberta ou fechada, temperatura máxima do bico e da mesa, e o que este bico aguenta de detalhe e de vazão. Se a peça ou o filamento não combinar com ela, diga no "motivo" do ajuste mais próximo.');
-  if (f.printer && d.printer && f.printer !== d.printer) L.push('Atenção: o arquivo foi feito para ' + d.printer + ' e o app não troca a impressora: a pessoa troca no Bambu Studio e mantém os ajustes daqui. Os valores abaixo ainda são da ' + d.printer + '. Sugira só o que for bom e seguro na ' + f.printer + ', e não mude o que já serve nela.');
-  if (otherNozzle(p)) L.push('Atenção: o arquivo foi feito para bico ' + d.nozzle + ' mm e a pessoa usa bico ' + p.nozzle + ' mm. O app não troca o bico: a pessoa troca no Bambu Studio. Alturas de camada, paredes, camadas do topo e da base, velocidades e vazão virão do perfil do bico novo: não mude essas chaves. Escolha o resto (temperatura, preenchimento, suporte, costura, ventoinha) pensando no bico ' + p.nozzle + ' mm.');
-  if (otherMaterial(p)) L.push('Atenção: o arquivo foi feito com ' + materials(p.cfg).join(' e ') + ' e a pessoa vai imprimir tudo em ' + p.material + '. Temperaturas, ventoinha e vazão virão do perfil do filamento novo no Bambu Studio: não mude essas chaves. Sugira o resto pensando em ' + p.material + '.');
+  if (f.printer && d.printer && f.printer !== d.printer) L.push('Atenção: o arquivo foi feito para ' + d.printer + ' e o app não troca a impressora: a pessoa troca no ' + prog + ' e mantém os ajustes daqui. Os valores abaixo ainda são da ' + d.printer + '. Sugira só o que for bom e seguro na ' + f.printer + ', e não mude o que já serve nela.');
+  if (otherNozzle(p)) L.push('Atenção: o arquivo foi feito para bico ' + d.nozzle + ' mm e a pessoa usa bico ' + p.nozzle + ' mm. O app não troca o bico: a pessoa troca no ' + prog + '. Alturas de camada, paredes, camadas do topo e da base, velocidades e vazão virão do perfil do bico novo: não mude essas chaves. Escolha o resto (temperatura, preenchimento, suporte, costura, ventoinha) pensando no bico ' + p.nozzle + ' mm.');
+  if (otherMaterial(p)) L.push('Atenção: o arquivo foi feito com ' + materials(p.cfg).join(' e ') + ' e a pessoa vai imprimir tudo em ' + p.material + '. Temperaturas, ventoinha e vazão virão do perfil do filamento novo no ' + prog + ': não mude essas chaves. Sugira o resto pensando em ' + p.material + '.');
   if (p.swapped) L.push('Atenção: o arquivo foi feito com ' + p.swapped + ' e o app já trocou para ' + p.material + ', com o perfil genérico oficial da Bambu. As temperaturas, a ventoinha e a vazão abaixo já são de ' + p.material + ': ajuste para a marca, se ela recomendar outro valor.');
   L.push('Marca do filamento: ' + (f.brand === 'Outros' ? 'não listada (use um perfil genérico e conservador)' : f.brand));
   L.push('Uso da peça: ' + f.use);
@@ -472,7 +490,7 @@ function buildSummary(p, f, fileName, found) {
   L.push('');
   L.push('O que fazer: some o seu conhecimento ao que o Fatiô já fez. Mantenha os ajustes dele e só mude um deles se tiver motivo forte, explicado no "motivo". A pessoa vai ver as suas sugestões e as dele numa lista só e escolher o que fica.');
   L.push('Olhe principalmente o que ele não cobre: temperatura do bico e da mesa, ventoinha, velocidades, vazão, costura e detalhes do suporte.');
-  L.push('Antes de responder, pesquise na internet a recomendação atual do fabricante para este filamento e da Bambu Lab para esta impressora. No "motivo", escreva uma frase curta, em português simples, para quem está começando, e diga de onde veio o número. Se não conseguir pesquisar ou não achar, diga isso e seja conservador.');
+  L.push('Antes de responder, pesquise na internet a recomendação atual do fabricante para este filamento e da ' + (brandOf(f.printer || d.printer) || 'marca') + ' para esta impressora. No "motivo", escreva uma frase curta, em português simples, para quem está começando, e diga de onde veio o número. Se não conseguir pesquisar ou não achar, diga isso e seja conservador.');
   if (p.fixedLayers) L.push('Não mude layer_height nem initial_layer_print_height: o projeto tem pausa, troca de cor ou camada própria presa à altura atual.');
   L.push('Responda SOMENTE com um bloco de código JSON neste formato:');
   L.push('{"resumo":"uma frase","alteracoes":[{"chave":"layer_height","valor":"0.16","motivo":"explicação curta"}]}');
@@ -506,8 +524,8 @@ function evaluateChanges(p, data) {
     if (!spec) { r.msg = 'Não está entre as configurações que mudamos com segurança.'; return r; }
     if (!(key in p.cfg)) { r.msg = 'Esta configuração não existe neste projeto.'; return r; }
     if (p.fixedLayers && (key === 'layer_height' || key === 'initial_layer_print_height')) { r.msg = 'O projeto tem altura própria, pausa ou troca de cor presa à camada atual: mudar aqui tiraria do lugar.'; return r; }
-    if (byMaterial(p, key)) { r.msg = 'Depende do filamento: vale o padrão do Bambu Studio para o seu.'; return r; }
-    if (byNozzle(p, key)) { r.msg = 'Depende do bico: vale o padrão do Bambu Studio para o seu.'; return r; }
+    if (byMaterial(p, key)) { r.msg = 'Depende do filamento: vale o padrão do ' + slicer(p) + ' para o seu.'; return r; }
+    if (byNozzle(p, key)) { r.msg = 'Depende do bico: vale o padrão do ' + slicer(p) + ' para o seu.'; return r; }
     const raw = it.valor ?? it.value;
     if (raw === undefined || raw === null) { r.msg = 'A IA não disse o valor.'; return r; }
     try { r.after = coerce(spec, raw, p); } catch (e) { r.msg = e.message; return r; }
@@ -527,7 +545,8 @@ function evaluateChanges(p, data) {
 const FILAMENT_KEYS = new Set([
   'nozzle_temperature', 'nozzle_temperature_initial_layer', 'hot_plate_temp', 'hot_plate_temp_initial_layer',
   'textured_plate_temp', 'textured_plate_temp_initial_layer', 'cool_plate_temp', 'cool_plate_temp_initial_layer',
-  'eng_plate_temp', 'eng_plate_temp_initial_layer', 'supertack_plate_temp', 'supertack_plate_temp_initial_layer', 'fan_min_speed', 'fan_max_speed', 'overhang_fan_speed',
+  'eng_plate_temp', 'eng_plate_temp_initial_layer', 'supertack_plate_temp', 'supertack_plate_temp_initial_layer',
+  'epoxy_resin_plate_temp', 'epoxy_resin_plate_temp_initial_layer', 'fan_min_speed', 'fan_max_speed', 'overhang_fan_speed',
   'close_fan_the_first_x_layers', 'slow_down_layer_time', 'filament_max_volumetric_speed'
 ]);
 /* Ao abrir o projeto, o Bambu Studio volta ao valor do perfil do sistema toda chave que não estiver listada em
@@ -609,4 +628,4 @@ async function makeExample() {
   return await new Blob(writeZip(items)).arrayBuffer();
 }
 
-export { otherNozzle, otherMaterial, swapFilament, swapPlate, PLATES, openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };
+export { brandOf, otherBrand, slicer, otherNozzle, otherMaterial, swapFilament, swapPlate, PLATES, openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };

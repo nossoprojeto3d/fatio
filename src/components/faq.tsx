@@ -11,11 +11,15 @@ const QA: [string, string][] = [
   ],
   [
     "O resultado é garantido?",
-    "Não. O Fatiô cuida das configurações, mas não vira a peça, não conserta modelo com defeito e não conhece o estado da sua impressora. A IA também pode errar: o app recusa valores fora do limite seguro, mas olhe a prévia no Bambu Studio antes de imprimir.",
+    "Não. O Fatiô cuida das configurações, mas não vira a peça, não conserta modelo com defeito e não conhece o estado da sua impressora. A IA também pode errar: o app recusa valores fora do limite seguro, mas olhe a prévia no programa da sua impressora antes de imprimir.",
   ],
   [
     "O que faço com o arquivo baixado?",
-    "Abra no Bambu Studio, clique em fatiar e mande imprimir. O fatiamento antigo sai do arquivo, para ninguém imprimir a versão sem os ajustes.",
+    "Abra no Bambu Studio ou no Creality Print, clique em fatiar e mande imprimir. O fatiamento antigo sai do arquivo, para ninguém imprimir a versão sem os ajustes.",
+  ],
+  [
+    "Serve para qual impressora?",
+    "Bambu Lab e Creality (Ender-3 V3, K1, Hi e K2). O arquivo precisa ser da mesma marca da sua impressora: se baixou um projeto de outra marca, abra no programa da sua, escolha a impressora e salve como projeto antes de enviar.",
   ],
   [
     "Meu arquivo vai para algum servidor?",
@@ -27,7 +31,7 @@ const QA: [string, string][] = [
   ],
   [
     "O 3MF não abriu ou faltou configuração.",
-    "O Fatiô só aceita projetos salvos pelo Bambu Studio (Arquivo, Salvar projeto como), porque é lá que ficam as configurações. Um 3MF só com o modelo não serve: abra no Bambu Studio e salve como projeto.",
+    "O Fatiô só aceita projetos salvos pelo Bambu Studio ou pelo Creality Print (Arquivo, Salvar projeto como), porque é lá que ficam as configurações. Um 3MF só com o modelo não serve: abra no programa e salve como projeto.",
   ],
 ]
 

@@ -34,7 +34,7 @@ import { Parceiro } from "@/components/parceiro"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { ConsentBanner } from "@/components/consent-banner"
-import { applyChanges, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, PLATES, swapFilament, swapPlate, type Materiais, type Project } from "@/lib/threemf"
+import { applyChanges, brandOf, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, otherBrand, PLATES, slicer, swapFilament, swapPlate, type Materiais, type Project } from "@/lib/threemf"
 import { autoAdjust, guardAi, joinChanges, RULES, USES, type Linha, type Peca, type UseId } from "@/lib/automatico"
 
 // A cena 3D é pesada (Three.js): carrega à parte, depois do resto da página.
@@ -46,11 +46,20 @@ const INSTAGRAM = "https://instagram.com/nossoprojeto3d"
 
 // A Voolt3D é a parceira: vem primeiro (Junior, 24/12/2026)
 const BRANDS = ["Voolt3D", "Multifila", "Bambu Lab", "3D Lab", "Polymaker", "eSun", "Sunlu", "Creality", "Elegoo", "Overture", "Hatchbox", "Prusament", "Anycubic", "Outros"]
-/** Nome no Bambu Studio e a dica para reconhecer a placa na mão */
-const PLACAS = [["Textured PEI Plate", "áspera"], ["High Temp Plate", "PEI liso"], ["Cool Plate", "Cool Plate"], ["Supertack Plate", "Cool Plate SuperTack"], ["Engineering Plate", "Engineering Plate"]]
-const IMPRESSORAS = ["A1", "A1 mini", "A2L", "P1P", "P1S", "P2S", "X1 Carbon", "X1E", "X2D", "H2S", "H2D", "H2D Pro", "H2C"].map((n) => "Bambu Lab " + n)
+/** Nome no programa e a dica para reconhecer a placa na mão */
+const PLACAS = [["Textured PEI Plate", "áspera"], ["High Temp Plate", "PEI liso"], ["Cool Plate", "Cool Plate"], ["Supertack Plate", "Cool Plate SuperTack"], ["Engineering Plate", "Engineering Plate"], ["Epoxy Resin Plate", "resina epóxi"]]
+/** Creality: só entra modelo com temperatura máxima na ficha oficial. Bico menor que o normal, veja limitsFor em threemf.js. */
+const IMPRESSORAS: Record<string, string[]> = {
+  "Bambu Lab": ["A1", "A1 mini", "A2L", "P1P", "P1S", "P2S", "X1 Carbon", "X1E", "X2D", "H2S", "H2D", "H2D Pro", "H2C"],
+  Creality: ["Ender-3 V3 SE", "Ender-3 V3 KE", "Ender-3 V3", "K1", "K1C", "K1 Max", "K1 SE", "Hi", "K2", "K2 Pro", "K2 Plus"],
+}
 const MATERIAIS = ["PLA", "PETG", "TPU", "ABS", "ASA", "PC", "PA", "PLA-CF", "PETG-CF"]
 const BICOS = ["0.2", "0.4", "0.6", "0.8"]
+/** Os bicos que o Creality Print tem para cada modelo. */
+const bicosDe = (n: string) => (/Ender-3 V3 [SK]E$/.test(n) ? ["0.4"] : /Creality (K1|Ender)/.test(n) ? BICOS.slice(1) : BICOS)
+/** A SuperTack é só da Bambu, e a Epóxi, só da Creality. Sem impressora escolhida, todas aparecem. */
+const placaServe = (impressora: string, n: string, perfis: Materiais | null) =>
+  !impressora || (brandOf(impressora) === "Creality" ? n !== "Supertack Plate" : n !== "Epoxy Resin Plate" && !perfis?.semPlaca[impressora]?.includes(n))
 const PREFS_KEY = "ajuste3mf.prefs"
 const IAS = [
   { nome: "Claude", logo: "ia/claude.svg", href: "https://claude.ai/new", destino: "claude.ai" },
@@ -152,7 +161,7 @@ const NOMES: Record<string, string> = {
   grid: "grade", gyroid: "ondas (giroide)", honeycomb: "colmeia", "3dhoneycomb": "colmeia 3D", cubic: "cúbico", adaptivecubic: "cúbico adaptável", supportcubic: "cúbico de apoio",
   line: "linhas", triangles: "triângulos", "tri-hexagon": "triângulos e hexágonos", lightning: "relâmpago", crosshatch: "hachura cruzada", "zig-zag": "zigue-zague",
   "normal(auto)": "normal, automático", "tree(auto)": "árvore, automático", "normal(manual)": "normal, manual", "tree(manual)": "árvore, manual",
-  default: "padrão", snug: "justo", tree_slim: "árvore fina", tree_strong: "árvore forte", tree_hybrid: "árvore híbrida", tree_organic: "árvore orgânica",
+  default: "padrão", snug: "justo", tree_slim: "árvore fina", tree_strong: "árvore forte", tree_hybrid: "árvore híbrida", organic: "árvore orgânica", tree_organic: "árvore orgânica",
   auto_brim: "automática", brim_ears: "orelhas", outer_only: "por fora", inner_only: "por dentro", outer_and_inner: "por fora e por dentro", no_brim: "sem borda",
 }
 
@@ -392,7 +401,8 @@ export default function App() {
 
   function escolherImpressora(v: string) {
     setMinha(v)
-    if (perfis?.semPlaca[v]?.includes(placa)) setPlaca("") // a Bambu não aceita essa placa nela
+    if (!placaServe(v, placa, perfis)) setPlaca("")
+    if (!bicosDe(v).includes(meuBico)) setMeuBico("")
     limparIa()
   }
 
@@ -452,10 +462,13 @@ export default function App() {
   // A IA parte do projeto já ajustado e recebe o que o Fatiô mediu, fez, avisou e as regras dele, para somar por cima.
   const base = useMemo(() => (project ? applyChanges(project, auto.items) : null), [project, auto])
   const usoAtual = USES.find((u) => u.id === uso)
+  const deOutraMarca = !!arquivo && !isExample && otherBrand(arquivo, minha)
+  const programa = project ? slicer(project) : "Bambu Studio"
   // O Fatiô pergunta tudo e não preenche nada pelo arquivo: quem baixou o 3MF pronto nem sabe o que veio nele (Junior, 24/12/2026).
   const falta: [campo: string, aviso: string] | undefined = isExample
     ? undefined
     : !minha ? ["fPrinter", "Selecione a sua impressora"]
+    : deOutraMarca ? ["file", "Enviar outro arquivo"]
     : !meuBico ? ["fBico", "Selecione o bico"]
     : !placa ? ["fPlaca", "Selecione a placa da mesa"]
     : !uso ? ["fServe", "Conte para que serve a peça"]
@@ -627,7 +640,7 @@ export default function App() {
   async function onFile(file?: File) {
     if (!file) return
     if (!/\.3mf$/i.test(file.name)) {
-      setFileError("Este arquivo não é um .3mf. No Bambu Studio, salve a peça como projeto e envie o .3mf aqui.")
+      setFileError("Este arquivo não é um .3mf. No programa da sua impressora, salve a peça como projeto e envie o .3mf aqui.")
       setProject(null)
       requestAnimationFrame(scrollToTool)
       return
@@ -715,7 +728,7 @@ export default function App() {
     : medindo
       ? "Olhando a peça"
       : downloaded
-        ? "Baixado: abra no Bambu Studio e clique em fatiar"
+        ? `Baixado: abra no ${programa} e clique em fatiar`
         : `Passo ${passo} de 4`
 
   const etapas = ["Sua peça", "Pedir à IA", "Colar resposta", "Baixar"]
@@ -813,7 +826,7 @@ export default function App() {
                   className="flex w-fit items-center gap-2 rounded-full border border-hairline-strong bg-card/60 px-3 py-1 text-[0.8125rem] text-muted-foreground"
                 >
                   <Cube weight="duotone" className="size-4 text-primary-ink" />
-                  Para projetos do Bambu Studio
+                  Para Bambu Lab e Creality
                 </m.p>
                 <HeroTitle />
                 <m.p
@@ -822,7 +835,7 @@ export default function App() {
                   transition={{ duration: 0.7, delay: 0.45, ease: EASE }}
                   className="max-w-[44ch] text-lg leading-relaxed text-muted-foreground"
                 >
-                  Envie seu projeto do Bambu Studio. O Fatiô mede a peça, a sua IA completa e você baixa o arquivo ajustado.
+                  Envie seu projeto do Bambu Studio ou do Creality Print. O Fatiô mede a peça, a sua IA completa e você baixa o arquivo ajustado.
                 </m.p>
                 <m.div
                   initial={{ opacity: 0, y: 12 }}
@@ -969,8 +982,13 @@ export default function App() {
                               <Label htmlFor="fPrinter" className="text-base font-medium">Sua impressora</Label>
                               <NativeSelect id="fPrinter" value={minha} onChange={(e) => escolherImpressora(e.target.value)} className={CAMPO}>
                                 <option value="" disabled>Selecione</option>
-                                {[...new Set([...IMPRESSORAS, lido?.printer, minha])].filter(Boolean).map((n) => (
-                                  <option key={n}>{n}</option>
+                                {Object.entries(IMPRESSORAS).map(([m, nomes]) => (
+                                  <optgroup key={m} label={m}>
+                                    {/* Bambu nova, ainda fora da lista, entra pelo arquivo. Creality não: falta a ficha de temperatura. */}
+                                    {[...new Set([...nomes.map((n) => `${m} ${n}`), ...(m === "Bambu Lab" ? [lido?.printer, minha].filter((n) => brandOf(n) === m) : [])])].map((n) => (
+                                      <option key={n}>{n}</option>
+                                    ))}
+                                  </optgroup>
                                 ))}
                               </NativeSelect>
                             </Field>
@@ -978,17 +996,22 @@ export default function App() {
                               <Label htmlFor="fBico" className="text-base font-medium">Bico</Label>
                               <NativeSelect id="fBico" value={meuBico} onChange={(e) => escolherBico(e.target.value)} className={CAMPO}>
                                 <option value="" disabled>Selecione</option>
-                                {BICOS.map((n) => (
+                                {bicosDe(minha).map((n) => (
                                   <option key={n} value={n}>{n.replace(".", ",")} mm</option>
                                 ))}
                               </NativeSelect>
                             </Field>
                             </div>
+                            {deOutraMarca && (
+                              <div role="alert" className="sm:col-span-full">
+                                <Aviso>{`Este arquivo foi feito para ${lido?.printer}. Abra no ${brandOf(minha) === "Creality" ? "Creality Print" : "Bambu Studio"}, escolha a sua impressora, salve como projeto e envie o arquivo novo aqui.`}</Aviso>
+                              </div>
+                            )}
                             <Field className="gap-2 sm:col-span-full">
                               <Label htmlFor="fPlaca" className="text-base font-medium">Placa da mesa</Label>
                               <NativeSelect id="fPlaca" value={placa} onChange={(e) => { setPlaca(e.target.value); limparIa() }} className={CAMPO}>
                                 <option value="" disabled>Selecione</option>
-                                {PLACAS.filter(([n]) => !perfis?.semPlaca[minha]?.includes(n)).map(([n, dica]) => (
+                                {PLACAS.filter(([n]) => placaServe(minha, n, perfis)).map(([n, dica]) => (
                                   <option key={n} value={n}>{PLATES[n].nome} ({dica})</option>
                                 ))}
                               </NativeSelect>
@@ -1046,7 +1069,7 @@ export default function App() {
                         <Parceiro local="fatio_celular" className="order-last lg:hidden" />
                       </div>
                       <div className={RODAPE}>
-                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={() => (falta ? focarCampo(falta[0]) : continuar())} disabled={!project}>
+                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base lg:h-12" onClick={() => (deOutraMarca ? fileInput.current?.click() : falta ? focarCampo(falta[0]) : continuar())} disabled={!project}>
                           {!project ? "Primeiro, escolha o arquivo" : falta ? falta[1] : <>Continuar <ArrowRight weight="bold" /></>}
                         </Button>
                       </div>
@@ -1152,7 +1175,7 @@ export default function App() {
                         </h2>
                         <p className="mt-1.5 text-muted-foreground">
                           {downloaded
-                            ? auto.swap ? "Antes de fatiar, siga o aviso abaixo." : "Agora abra no Bambu Studio e clique em fatiar."
+                            ? auto.swap ? "Antes de fatiar, siga o aviso abaixo." : `Agora abra no ${programa} e clique em fatiar.`
                             : linhas.length
                               ? `Fatiô e ${isExample ? "a IA do exemplo" : "sua IA"} sugeriram ${linhas.length === 1 ? "1 mudança" : `${linhas.length} mudanças`}.`
                               : trocou

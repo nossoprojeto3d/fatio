@@ -1,6 +1,6 @@
 // Modo automático: escolhe os ajustes pela forma da peça e pelo uso, sem IA e sem servidor.
 // Toda sugestão passa pelo mesmo filtro da resposta da IA (evaluateChanges): os limites são os do projeto.
-import { detect, evaluateChanges, otherMaterial, otherNozzle, PLATES } from './threemf.js';
+import { detect, evaluateChanges, otherMaterial, otherNozzle, PLATES, slicer } from './threemf.js';
 
 /** Usos da tela, com o nome que vai no resumo para a IA. */
 const USES = [
@@ -35,7 +35,7 @@ const model = v => String(v || '').replace(/\s+\d\.\d+ nozzle.*$/, '').trim();
 /** pieces é o resultado de analyze(), ou null quando não deu para medir a peça. printer é a impressora da pessoa, se não for a do arquivo. */
 function autoAdjust(p, use, pieces, printer) {
   if (use === 'outro') use = 'dia'; // o Fatiô não interpreta o texto: fica no meio-termo firme, e a IA lê o resto
-  const c = p.cfg, out = [], warnings = [];
+  const c = p.cfg, out = [], warnings = [], prog = slicer(p), creality = prog === 'Creality Print';
   const add = (chave, valor, titulo, motivo) => { if (chave in c) out.push({ chave, valor, titulo, motivo }); };
   const nozzle = num(c.nozzle_diameter) || 0.4, looks = use === 'decorar' || use === 'chaveiro';
   const madeWith = [...new Set(list(c.filament_type).map(String))], newMaterial = otherMaterial(p) ? p.material : '';
@@ -46,9 +46,9 @@ function autoAdjust(p, use, pieces, printer) {
     const air = pieces.filter(x => x.suporte > 0 && !own(x, 'enable_support'));
     if (air.length && String(c.enable_support) !== '1') {
       add('enable_support', 1, 'Suporte onde a peça fica no ar', 'Tem parte sem nada embaixo. Sem suporte, o plástico cai ali.');
-      if (/manual/.test(String(c.support_type))) add('support_type', 'tree(auto)', 'Suporte colocado sozinho', 'O Bambu Studio acha os lugares certos, você não precisa pintar.');
+      if (/manual/.test(String(c.support_type))) add('support_type', 'tree(auto)', 'Suporte colocado sozinho', 'O ' + prog + ' acha os lugares certos, você não precisa pintar.');
     } else if (air.length && /manual/.test(String(c.support_type))) {
-      warnings.push('O suporte deste projeto foi marcado à mão. Confira no Bambu Studio se ele cobre as partes que ficam no ar.');
+      warnings.push('O suporte deste projeto foi marcado à mão. Confira no ' + prog + ' se ele cobre as partes que ficam no ar.');
     }
     // Alta e com pouco apoio: a borda extra segura a peça até o fim.
     const slim = pieces.filter(x => x.altura > 15 && x.altura > 4 * Math.sqrt(x.base) && !own(x, 'brim_type'));
@@ -60,9 +60,9 @@ function autoAdjust(p, use, pieces, printer) {
     const turn = p.fixedLayers ? [] : pieces.filter(x => x.virar);
     for (const x of turn) {
       const name = pieces.length > 1 && (p.objects.find(o => o.id === x.id) || {}).name;
-      warnings.push((name ? '"' + name + '"' : 'Esta peça') + ' imprime melhor ' + (x.virar === 'invertida' ? 'de cabeça para baixo' : 'apoiada em outro lado, mais plano') + ': encosta mais na mesa e fica com menos partes no ar. Vire no Bambu Studio.');
+      warnings.push((name ? '"' + name + '"' : 'Esta peça') + ' imprime melhor ' + (x.virar === 'invertida' ? 'de cabeça para baixo' : 'apoiada em outro lado, mais plano') + ': encosta mais na mesa e fica com menos partes no ar. Vire no ' + prog + '.');
     }
-    if (pieces.some(x => x.base < 20 && !turn.includes(x))) warnings.push('A peça quase não encosta na mesa nesta posição. Vire no Bambu Studio para apoiar o lado mais plano.');
+    if (pieces.some(x => x.base < 20 && !turn.includes(x))) warnings.push('A peça quase não encosta na mesa nesta posição. Vire no ' + prog + ' para apoiar o lado mais plano.');
     if (pieces.some(x => x.base < 500) && num(c.initial_layer_speed) > 30) add('initial_layer_speed', 30, 'Primeira camada mais lenta', 'A base é pequena. Devagar, ela gruda melhor na mesa.');
     // 40% do bico é a camada "fina" padrão da Bambu (0,16 no bico 0.4). Só ajuda em superfície curva.
     const fine = +(nozzle * 0.4).toFixed(2);
@@ -70,7 +70,7 @@ function autoAdjust(p, use, pieces, printer) {
     if (use === 'decorar' && types.length === 1 && types[0] === 'PLA' && pieces.some(x => x.topoPlano > 500) && c.ironing_type === 'no ironing')
       add('ironing_type', 'topmost', 'Topo alisado', 'O bico passa de novo no topo plano e tira os riscos. Demora mais.');
   } else {
-    warnings.push('Não conseguimos medir o formato da peça. Confira no Bambu Studio se ela precisa de suporte.');
+    warnings.push('Não conseguimos medir o formato da peça. Confira no ' + prog + ' se ela precisa de suporte.');
   }
 
   const walls = { decorar: 2, chaveiro: 4, dia: 3, forca: 4, calor: 3 }[use];
@@ -93,10 +93,10 @@ function autoAdjust(p, use, pieces, printer) {
   const plate = PLATES[p.plate || c.curr_bed_type], cold = x => list(c[x.key]).some(t => Number(t) === 0);
   if (plate && !newMaterial && cold(plate)) {
     const good = Object.keys(PLATES).filter(n => list(c[PLATES[n].key]).length && !cold(PLATES[n]) && !(p.noPlates || []).includes(n)).map(n => PLATES[n].nome);
-    warnings.push('A placa ' + plate.nome + ' não é indicada para ' + (types.join(' e ') || 'este filamento') + ', e o Bambu Studio pode não deixar fatiar.' + (good.length ? ' Use uma destas: ' + good.join(', ') + '.' : ''));
+    warnings.push('A placa ' + plate.nome + ' não é indicada para ' + (types.join(' e ') || 'este filamento') + ', e o ' + prog + ' pode não deixar fatiar.' + (good.length ? ' Use uma destas: ' + good.join(', ') + '.' : ''));
   }
   if (use === 'calor' && types.some(t => /^PLA/.test(t))) warnings.push('PLA entorta no sol e no calor, como dentro do carro. Prefira PETG ou, em impressora fechada, ASA.');
-  if (types.some(t => /^(ABS|ASA|PC|PA)\b/.test(t)) && /\b(A1|A1 mini|P1P|A2L)$/.test(model(printer || c.printer_model))) warnings.push(types.join(' e ') + ' costuma empenar em impressora aberta. O ideal é uma impressora fechada.');
+  if (types.some(t => /^(ABS|ASA|PC|PA)\b/.test(t)) && /\b(A1|A1 mini|P1P|A2L|Ender-3 V3( SE| KE)?|K1 SE|Hi)$/.test(model(printer || c.printer_model))) warnings.push(types.join(' e ') + ' costuma empenar em impressora aberta. O ideal é uma impressora fechada.');
   if (p.fixedLayers && looks) warnings.push('O projeto tem altura de camada própria, pausa ou troca de cor por altura. Por isso não mexemos nas camadas.');
 
   const items = evaluateChanges(p, out)
@@ -109,8 +109,8 @@ function autoAdjust(p, use, pieces, printer) {
   const mm = v => String(+Number(v).toFixed(2)).replace('.', ',');
   const swapMachine = newPrinter || newNozzle
     ? 'Este arquivo foi feito para ' + [newPrinter && 'a ' + made, newNozzle && 'bico ' + mm(detect(p).nozzle)].filter(Boolean).join(' com ')
-      + '. No Bambu Studio, troque ' + [newPrinter && 'a impressora para a ' + newPrinter, newNozzle && 'o bico para ' + mm(newNozzle)].filter(Boolean).join(' e ')
-      + ' antes de fatiar' + (items.length ? ' e escolha "Usar valor modificado" para manter os ajustes.' : '.')
+      + '. No ' + prog + ', troque ' + [newPrinter && 'a impressora para a ' + newPrinter, newNozzle && 'o bico para ' + mm(newNozzle)].filter(Boolean).join(' e ')
+      + ' antes de fatiar' + (items.length ? ' e escolha "' + (creality ? 'Transferir' : 'Usar valor modificado') + '" para manter os ajustes.' : '.')
       // 20% a 70% do bico: é a faixa dos perfis de máquina da Bambu, do 0.2 ao 0.8.
       + (newNozzle ? ' Depois, confira se a altura de camada ficou entre ' + mm(newNozzle * 0.2) + ' e ' + mm(newNozzle * 0.7) + ' mm.' : '')
     : '';
@@ -118,12 +118,12 @@ function autoAdjust(p, use, pieces, printer) {
   const swapMaterial = p.noProfile
     ? 'A Bambu não tem perfil de ' + newMaterial + ' para a sua impressora com esse bico, então deixamos o filamento como estava. Confira se ela aceita esse material antes de imprimir.'
     : newMaterial
-    ? (swapMachine ? 'Troque também o filamento' : 'Este arquivo foi feito para ' + madeWith.join(' e ') + '. No Bambu Studio, troque o filamento') + ' para ' + newMaterial
-      + (swapMachine ? '' : ' antes de fatiar') + ': a temperatura vem dele. Se aparecer uma pergunta nessa troca, escolha "Descartar valor modificado".'
+    ? (swapMachine ? 'Troque também o filamento' : 'Este arquivo foi feito para ' + madeWith.join(' e ') + '. No ' + prog + ', troque o filamento') + ' para ' + newMaterial
+      + (swapMachine ? '' : ' antes de fatiar') + ': a temperatura vem dele. Se aparecer uma pergunta nessa troca, escolha "' + (creality ? 'Descartar' : 'Descartar valor modificado') + '".'
     : '';
   // Ao trocar a impressora lá, a placa pode voltar para a última usada nela.
   const swapPlateMsg = p.plate && (p.plateManual || newPrinter)
-    ? (p.plateManual ? 'No Bambu Studio, escolha a placa ' + PLATES[p.plate].nome : 'Confira também se a placa continua ' + PLATES[p.plate].nome) + ' (' + p.plate + ')' + ' antes de fatiar.'
+    ? (p.plateManual ? 'No ' + prog + ', escolha a placa ' + PLATES[p.plate].nome : 'Confira também se a placa continua ' + PLATES[p.plate].nome) + ' (' + p.plate + ')' + ' antes de fatiar.'
     : '';
   const swap = [swapMachine, swapMaterial, swapPlateMsg].filter(Boolean).join(' ');
   return { items, warnings, swap };

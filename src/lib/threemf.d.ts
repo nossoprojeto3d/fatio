@@ -57,6 +57,10 @@ export type Materiais = {
   perfis: Record<string, { id: string; v: Record<string, string[]> }>
 }
 export function swapFilament(p: Project, table: Materiais | null, printer?: string): Project
+/** "Bambu Lab", "Creality" ou vazio, pelo nome da impressora. */
+export function brandOf(name?: string): string
+export function otherBrand(p: Project, printer: string): boolean
+export function slicer(p: Project): string
 export const PLATES: Record<string, { key: string; nome: string }>
 export function swapPlate(p: Project, table: Materiais | null): Project
 export function extractJson(text: string): unknown

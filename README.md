@@ -2,7 +2,7 @@
 
 Versão 1.0 · Nosso Projeto 3D
 
-App web que ajusta o projeto do Bambu Studio. Você envia o `.3mf`, consulta a sua própria IA com o pedido que o app monta, escolhe o que fica e baixa o arquivo ajustado. Sem custo, sem chave de API e sem cadastro. O arquivo é processado no navegador e não é enviado para nenhum servidor.
+App web que ajusta o projeto do Bambu Studio ou do Creality Print. Você envia o `.3mf`, consulta a sua própria IA com o pedido que o app monta, escolhe o que fica e baixa o arquivo ajustado. Sem custo, sem chave de API e sem cadastro. O arquivo é processado no navegador e não é enviado para nenhum servidor.
 
 ## Como funciona
 
