@@ -61,7 +61,6 @@ export function Duvidas({ open, onOpenChange }: { open: boolean; onOpenChange: (
 
 /** Rodapé da home: só o que o topo não tem (privacidade e os outros apps). */
 const OUTROS_APPS = [
-  { nome: "Calculadora 3D", href: "https://nossoprojeto3d.com.br/calculadora/", destino: "calculadora" },
   { nome: "Dicas", href: "https://nossoprojeto3d.com.br/dicas/", destino: "dicas" },
 ]
 

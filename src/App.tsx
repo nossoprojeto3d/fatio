@@ -202,10 +202,14 @@ function LinkAcao({ onClick, className, children }: { onClick: () => void; class
 /** Traz o erro para a vista quando ele aparece: no celular a tela pode estar rolada. */
 const mostrar = (e: HTMLElement | null) => e?.scrollIntoView({ block: "center" })
 
-/** Os passos: com nome no computador, em barrinhas no celular. Os já feitos levam de volta. */
+/** O voltar e os passos: com nome no computador, em barrinhas no celular (presas no alto ao rolar). Os já feitos levam de volta. */
 function Etapas({ nomes, atual, onVoltar }: { nomes: string[]; atual: number; onVoltar: (passo: number) => void }) {
   return (
-    <ol className={cn("flex shrink-0 gap-x-1.5 px-4 sm:px-6 lg:gap-x-4 lg:border-b lg:border-hairline lg:py-2", COLUNA)}>
+    <div className={cn("flex shrink-0 items-center gap-x-1 px-4 max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:rounded-t-3xl max-lg:bg-card max-lg:pt-1 sm:px-6 lg:border-b lg:border-hairline lg:py-1.5", COLUNA)}>
+    <Button variant="ghost" size="icon" className="-ml-3 size-11 shrink-0 text-muted-foreground hover:text-foreground lg:size-10" onClick={() => onVoltar(atual - 1)} aria-label="Voltar">
+      <CaretLeft weight="bold" className="size-5" />
+    </Button>
+    <ol className="flex min-w-0 flex-1 gap-x-1.5 lg:gap-x-4">
       {nomes.map((nome, i) => {
         const n = i + 1
         const conteudo = (
@@ -217,10 +221,9 @@ function Etapas({ nomes, atual, onVoltar }: { nomes: string[]; atual: number; on
             <span className="max-lg:sr-only">{nome}</span>
           </>
         )
-        // No celular a barrinha é fina: a área de toque passa dela, para cima e para baixo
-        const base = "flex w-full items-center gap-2 rounded text-sm max-lg:-mb-3 max-lg:pt-4 max-lg:pb-5 lg:min-h-9"
+        const base = "flex min-h-11 w-full items-center gap-2 rounded text-sm lg:min-h-10"
         return (
-          <li key={nome} aria-current={atual === n ? "step" : undefined} className="relative z-10 max-lg:flex-1">
+          <li key={nome} aria-current={atual === n ? "step" : undefined} className="max-lg:flex-1">
             {atual > n ? (
               <button type="button" aria-label={`Voltar para ${nome}`} onClick={() => onVoltar(n)} className={cn(base, "cursor-pointer text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:hover:underline lg:hover:underline-offset-4")}>
                 {conteudo}
@@ -232,6 +235,7 @@ function Etapas({ nomes, atual, onVoltar }: { nomes: string[]; atual: number; on
         )
       })}
     </ol>
+    </div>
   )
 }
 
@@ -702,24 +706,28 @@ export default function App() {
           <header className="fixed inset-x-0 top-3 z-40 px-3 sm:top-4">
             <div className="flex h-14 items-center justify-between gap-3 rounded-2xl border border-hairline-strong bg-background/70 px-3 shadow-[0_10px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:px-4">
               <div className="flex min-w-0 items-center gap-1">
-                {tela === "ferramenta" && (
-                  <Button variant="ghost" size="icon" className="-ml-1 shrink-0 text-muted-foreground hover:text-foreground" onClick={() => (passo > 1 ? history.back() : voltarHome())} aria-label="Voltar">
-                    <CaretLeft weight="bold" className="size-5" />
-                  </Button>
-                )}
                 <button
                   type="button"
                   onClick={() => tela === "ferramenta" && voltarHome()}
                   className="flex min-w-0 items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   <img src={LOGO} alt="" width={32} height={32} className="size-8 object-contain" />
-                  <span className="truncate text-[0.9375rem] font-semibold tracking-tight">
-                    <span className="max-sm:hidden">Nosso Projeto 3D </span>
-                    <span className="font-normal text-muted-foreground"><span className="max-sm:hidden">/ </span>Fatiô</span>
+                  <span className="flex min-w-0 items-baseline gap-x-1.5 tracking-tight max-sm:flex-col">
+                    <span className="text-lg leading-tight font-semibold">Fatiô</span>
+                    <span className="truncate text-[0.9375rem] text-muted-foreground max-sm:text-xs max-[359px]:hidden">por Nosso Projeto 3D</span>
                   </span>
                 </button>
               </div>
               <nav aria-label="Atalhos" className="flex items-center gap-1">
+                {/* Em outra aba: aqui a pessoa pode estar no meio de um arquivo */}
+                {([["Calculadora", "calculadora", "calculadora"], ["Malha", "stl", "malha"]] as const).map(([nome, pasta, destino]) => (
+                  <Button key={destino} asChild variant="ghost" className="h-9 gap-1 px-3 text-sm text-muted-foreground hover:text-foreground max-md:hidden">
+                    <a href={`https://nossoprojeto3d.com.br/${pasta}/`} target="_blank" rel="noopener" onClick={() => track("clique_externo", { destino, local: "fatio_topo" })} aria-label={`${nome} (abre em outra aba)`}>
+                      {nome}
+                      <ArrowUpRight weight="bold" className="size-3.5" />
+                    </a>
+                  </Button>
+                ))}
                 <Button variant="ghost" className="h-9 gap-1.5 px-3 text-sm text-muted-foreground hover:text-foreground" onClick={() => setDuvidas(true)}>
                   <ChatCircleText className="size-4.5" />
                   Dúvidas
@@ -881,7 +889,7 @@ export default function App() {
                 {/* A tarefa do passo. No celular, o painel sobe por cima da peça. */}
                 <div className="relative flex min-w-0 flex-1 flex-col bg-card max-lg:-mt-5 max-lg:rounded-t-3xl lg:min-h-0">
                 {/* Fora da troca de passo: as etapas não saem do lugar */}
-                <Etapas nomes={etapas} atual={passo} onVoltar={(n) => history.go(n - passo)} />
+                <Etapas nomes={etapas} atual={passo} onVoltar={(n) => (n ? history.go(n - passo) : voltarHome())} />
                 <AnimatePresence
                   mode="wait"
                   initial={false}
@@ -894,7 +902,7 @@ export default function App() {
                 >
                   {!project || !ia ? (
                     <m.section key="peca" aria-labelledby="s1" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className={cn("grid flex-1 auto-rows-max content-start gap-4 px-4 pt-3 pb-4 sm:px-6 lg:gap-6 lg:overflow-y-auto lg:py-6 lg:[align-content:safe_center]", COLUNA)}>
+                      <div className={cn("grid flex-1 auto-rows-max content-start gap-4 px-4 pt-1 pb-4 sm:px-6 lg:gap-6 lg:overflow-y-auto lg:py-6 lg:[align-content:safe_center]", COLUNA)}>
                         <h2 id="s1" ref={headingRef} tabIndex={-1} className={cn(TITULO, "max-lg:sr-only")}>Conte sobre a peça</h2>
                         {project && <div className="flex items-center gap-2 lg:hidden">
                           <span className="grid min-w-0 flex-1">
@@ -950,7 +958,7 @@ export default function App() {
                     </m.section>
                   ) : !respondendo ? (
                     <m.section key="ia" aria-labelledby="s2" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className={cn("flex flex-1 flex-col gap-4 px-4 pt-3 pb-4 sm:px-6 lg:min-h-0 lg:[justify-content:safe_center] lg:gap-5 lg:overflow-y-auto lg:py-6", COLUNA)}>
+                      <div className={cn("flex flex-1 flex-col gap-4 px-4 pt-1 pb-4 sm:px-6 lg:min-h-0 lg:[justify-content:safe_center] lg:gap-5 lg:overflow-y-auto lg:py-6", COLUNA)}>
                         <div>
                           <h2 id="s2" ref={headingRef} tabIndex={-1} className={TITULO}>Mande para a sua IA</h2>
                           <p className="mt-1.5 text-muted-foreground">
@@ -1013,7 +1021,7 @@ export default function App() {
                     </m.section>
                   ) : !applied || !linhas ? (
                     <m.section key="resposta" aria-labelledby="s3" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className={cn("flex flex-1 flex-col gap-4 px-4 pt-3 pb-4 sm:px-6 lg:min-h-0 lg:[justify-content:safe_center] lg:gap-5 lg:overflow-y-auto lg:py-6", COLUNA)}>
+                      <div className={cn("flex flex-1 flex-col gap-4 px-4 pt-1 pb-4 sm:px-6 lg:min-h-0 lg:[justify-content:safe_center] lg:gap-5 lg:overflow-y-auto lg:py-6", COLUNA)}>
                         <div>
                           <h2 id="s3" ref={headingRef} tabIndex={-1} className={TITULO}>Cole a resposta</h2>
                           <p className="mt-1.5 text-muted-foreground">
@@ -1043,7 +1051,7 @@ export default function App() {
                     </m.section>
                   ) : (
                     <m.section key="conferir" aria-labelledby="s4" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className={cn("flex-1 px-4 pt-3 pb-4 sm:px-6 lg:overflow-y-auto lg:py-6", COLUNA)}>
+                      <div className={cn("flex-1 px-4 pt-1 pb-4 sm:px-6 lg:overflow-y-auto lg:py-6", COLUNA)}>
                         <h2 id="s4" ref={headingRef} tabIndex={-1} className={TITULO}>
                           {downloaded ? "Arquivo baixado." : linhas.length ? "Escolha o que fica" : "Já está bem ajustado."}
                         </h2>
