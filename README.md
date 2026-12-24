@@ -7,7 +7,7 @@ App web que ajusta o projeto do Bambu Studio. Você envia o `.3mf`, consulta a s
 ## Como funciona
 
 1. **Arquivo:** o app lê o `.3mf` e mede cada peça na posição em que está na mesa: altura, apoio, partes no ar e curvas.
-2. **Sua peça:** você confere a impressora e diz para que ela serve (decorar, dia a dia, aguentar força ou vender) e o que quer nela.
+2. **Sua peça:** você confere a impressora e diz para que ela serve (decorar, dia a dia, aguentar força, vender ou outro uso, escrito por você).
 3. **Sua IA:** um toque copia o pedido (medidas, ajustes do Fatiô, regras dele e limites de cada configuração) e abre o Claude, o ChatGPT ou o Gemini. Outro toque cola a resposta.
 4. **Conferir:** uma lista só, com o que veio do Fatiô e da IA. Você marca o que fica e baixa o `-ajustado.3mf`.
 

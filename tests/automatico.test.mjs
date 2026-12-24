@@ -187,6 +187,13 @@ test("arquivo de outra impressora: avisa como trocar sem perder os ajustes", asy
   assert.match(s, /feito para Bambu Lab A1/)
 })
 
+test("uso escrito pela pessoa: regras do dia a dia, e o texto vai para a IA", async () => {
+  const { p, pecas } = await exemplo()
+  const chaves = (uso) => autoAdjust(p, uso, pecas).items.map((i) => [i.key, i.after])
+  assert.deepEqual(chaves("outro"), chaves("dia"))
+  assert.match(buildSummary(p, { brand: "x", use: "suporte que fica no sol" }, "a.3mf"), /Uso da peça: suporte que fica no sol/)
+})
+
 test("lista única: uma linha por configuração, com o valor do arquivo como ponto de partida", async () => {
   const { p } = await exemplo()
   const pieces = [{ id: "9", altura: 80, base: 4000, suporte: 320, topoPlano: 0, curvo: 0, virar: "" }]

@@ -119,6 +119,13 @@ function medir(buf: ArrayBuffer, atual: { current: Worker | null }, avisar: (p: 
   w.postMessage(buf)
 }
 
+/** Foca e põe no meio: o rodapé fixo cobriria o campo no celular pequeno. */
+function focarCampo(id: string) {
+  const campo = document.getElementById(id)
+  campo?.focus({ preventScroll: true })
+  campo?.scrollIntoView({ block: "center" })
+}
+
 /** Copia na hora do toque. A cópia antiga vem primeiro porque é imediata: a nova pode falhar quando outra aba abre junto. */
 async function copiar(texto: string) {
   const ta = document.createElement("textarea")
@@ -263,7 +270,7 @@ export default function App() {
   const [dragOver, setDragOver] = useState(false)
   const [marca, setMarca] = useState(lerMarca)
   const [minha, setMinha] = useState(lerImpressora)
-  const [notas, setNotas] = useState("")
+  const [usoTexto, setUsoTexto] = useState("")
   const [uso, setUso] = useState<UseId>("decorar")
   const [pecas, setPecas] = useState<Peca[] | null>(null)
   const [medindo, setMedindo] = useState(false)
@@ -367,9 +374,10 @@ export default function App() {
   // A IA parte do projeto já ajustado e recebe o que o Fatiô mediu, fez, avisou e as regras dele, para somar por cima.
   const base = useMemo(() => (project ? applyChanges(project, auto.items) : null), [project, auto])
   const usoAtual = USES.find((u) => u.id === uso)!
+  const usoDito = uso === "outro" ? usoTexto.trim() : ""
   const summary = useMemo(
-    () => (ia && base ? buildSummary(base, { printer: impressora, brand: marca, use: usoAtual.summary, notes: notas.trim() }, fileName, { pieces: pecas, applied: auto.items, warnings: auto.warnings, rules: RULES }) : ""),
-    [ia, base, impressora, marca, usoAtual, notas, fileName, pecas, auto]
+    () => (ia && base ? buildSummary(base, { printer: impressora, brand: marca, use: usoDito || usoAtual.summary }, fileName, { pieces: pecas, applied: auto.items, warnings: auto.warnings, rules: RULES }) : ""),
+    [ia, base, impressora, marca, usoAtual, usoDito, fileName, pecas, auto]
   )
   const imagens = useMemo(() => project?.thumbs.map((b) => URL.createObjectURL(b)) ?? [], [project])
   useEffect(() => () => imagens.forEach((u) => URL.revokeObjectURL(u)), [imagens])
@@ -467,6 +475,7 @@ export default function App() {
     setUso(u)
     limparIa()
     track("uso_escolhido", { uso: u })
+    if (u === "outro") requestAnimationFrame(() => focarCampo("fUso"))
   }
 
   async function handleBuffer(buf: ArrayBuffer, name: string, example: boolean) {
@@ -478,9 +487,9 @@ export default function App() {
       setIsExample(example)
       limparIa()
       setIa(false)
-      setNotas("")
+      setUsoTexto("")
       // O exemplo é um suporte de parede; o uso dele não pode sobrar para o arquivo da pessoa.
-      setUso((u) => (example ? "forca" : isExample ? "decorar" : u))
+      setUso((u) => (example ? "forca" : isExample || u === "outro" ? "decorar" : u))
       setPecas(null)
       setMedindo(true)
       medir(buf, worker, (r) => {
@@ -545,11 +554,7 @@ export default function App() {
     }
     if (texto.trim()) return conferir(texto)
     setAMao(true)
-    requestAnimationFrame(() => {
-      const campo = document.getElementById("paste")
-      campo?.focus({ preventScroll: true })
-      campo?.scrollIntoView({ block: "center" }) // o rodapé fixo cobriria o campo no celular pequeno
-    })
+    requestAnimationFrame(() => focarCampo("paste"))
   }
 
   function conferir(texto: string) {
@@ -596,7 +601,7 @@ export default function App() {
 
   const detalhes = [lido?.printer, lido?.nozzle && "bico " + lido.nozzle.replace(".", ","), [...new Set(lido?.types)].join(" e ")].filter(Boolean).join(" · ")
   const etapas = [
-    ["Sua peça", passo > 2 ? [impressora, usoAtual.label.toLowerCase(), notas.trim()].filter(Boolean).join(" · ") : "Impressora e para que ela serve"],
+    ["Sua peça", passo > 2 ? [impressora, usoDito || usoAtual.label.toLowerCase()].filter(Boolean).join(" · ") : "Impressora e para que ela serve"],
     ["Sua IA", passo > 3 ? (isExample ? "Resposta de exemplo" : `${iaNome} respondeu`) : "Mande o pedido e traga a resposta"],
     ["Conferir", "Escolha o que fica e baixe"],
   ]
@@ -859,33 +864,19 @@ export default function App() {
                           </span>
                           <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>Trocar</Button>
                         </div>
-                        {!isExample && (
-                          <Field className="gap-2">
-                            <Label htmlFor="fPrinter" className="text-base font-medium">Sua impressora</Label>
-                            <NativeSelect id="fPrinter" value={impressora} onChange={(e) => escolherImpressora(e.target.value)} className={CAMPO}>
-                              {[...new Set([lido?.printer ?? "", ...IMPRESSORAS])].map((n) => (
-                                <option key={n} value={n}>{n || "Escolha"}</option>
-                              ))}
-                            </NativeSelect>
-                          </Field>
-                        )}
-                        <fieldset>
-                          <legend className="mb-2 font-medium">Para que serve a peça?</legend>
-                          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                            {USES.map((u) => (
-                              <label key={u.id} className={OPCAO}>
-                                <input type="radio" name="uso" value={u.id} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
-                                {u.label}
-                              </label>
-                            ))}
-                          </div>
-                        </fieldset>
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          <Field className="gap-2">
-                            <Label htmlFor="fNotes" className="text-base font-medium">O que você quer nessa peça?</Label>
-                            <Input id="fNotes" autoComplete="off" value={notas} onChange={(e) => { setNotas(e.target.value); if (linhas) limparIa() }} placeholder="Ex.: vai ficar no sol" className={CAMPO} />
-                          </Field>
-                          <Field className="gap-2">
+                        {/* No celular a marca vai para o fim: "Para que serve" muda mais o resultado e não pode ficar escondida */}
+                        <div className="grid gap-4 max-sm:contents sm:grid-cols-2">
+                          {!isExample && (
+                            <Field className="gap-2">
+                              <Label htmlFor="fPrinter" className="text-base font-medium">Sua impressora</Label>
+                              <NativeSelect id="fPrinter" value={impressora} onChange={(e) => escolherImpressora(e.target.value)} className={CAMPO}>
+                                {[...new Set([lido?.printer ?? "", ...IMPRESSORAS])].map((n) => (
+                                  <option key={n} value={n}>{n || "Escolha"}</option>
+                                ))}
+                              </NativeSelect>
+                            </Field>
+                          )}
+                          <Field className="gap-2 max-sm:order-last">
                             <Label htmlFor="fBrand" className="text-base font-medium">Marca do filamento</Label>
                             <NativeSelect id="fBrand" value={marca} onChange={(e) => escolherMarca(e.target.value)} className={CAMPO}>
                               {BRANDS.map((b) => (
@@ -894,12 +885,25 @@ export default function App() {
                             </NativeSelect>
                           </Field>
                         </div>
-                        <ParceiroLateral className="mt-1 max-w-[332px] max-lg:hidden" />
+                        <fieldset>
+                          <legend className="mb-2 font-medium">Para que serve a peça?</legend>
+                          <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap">
+                            {USES.map((u) => (
+                              <label key={u.id} className={cn(OPCAO, "last:col-span-2 lg:px-4")}>
+                                <input type="radio" name="uso" value={u.id} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
+                                {u.label}
+                              </label>
+                            ))}
+                          </div>
+                          {uso === "outro" && (
+                            <Input id="fUso" aria-label="Escreva para que serve a peça" autoComplete="off" maxLength={200} value={usoTexto} onChange={(e) => { setUsoTexto(e.target.value); limparIa() }} placeholder="Ex.: suporte que fica no sol" className={cn(CAMPO, "mt-2")} />
+                          )}
+                        </fieldset>
                       </div>
+                      <ParceiroLateral className="mx-8 mb-5 w-[332px] shrink-0 max-lg:hidden" />
                       <div className={RODAPE}>
-                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={continuar}>
-                          Continuar
-                          <ArrowRight weight="bold" />
+                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={continuar} disabled={uso === "outro" && !usoDito}>
+                          {uso === "outro" && !usoDito ? "Escreva para que ela serve" : <>Continuar <ArrowRight weight="bold" /></>}
                         </Button>
                       </div>
                     </m.section>

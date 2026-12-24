@@ -8,6 +8,7 @@ const USES = [
   { id: 'dia', label: 'Usar no dia a dia', summary: 'Funcional, uso leve' },
   { id: 'forca', label: 'Aguentar força', summary: 'Funcional, com esforço mecânico' },
   { id: 'vender', label: 'Vender', summary: 'Para vender, acabamento caprichado' },
+  { id: 'outro', label: 'Outro', summary: '' }, // a pessoa escreve; o texto dela vai no pedido
 ];
 
 /** As regras de autoAdjust em texto, para a IA. Mudou um número lá, mude aqui. */
@@ -17,6 +18,7 @@ const RULES = [
   'Primeira camada: no máximo 30 mm/s quando a base é pequena (menos de 5 cm²).',
   'Altura de camada: 40% do bico em peça com curvas, para decorar ou vender.',
   'Paredes, no mínimo: 2 para decorar, 3 para o dia a dia ou vender, 4 para aguentar força.',
+  'Uso escrito pela pessoa: segue as regras do dia a dia. Leia o texto dela e corrija o que não combinar.',
   'Preenchimento: 15% para decorar, pelo menos 15% no dia a dia e 25% para força; padrão gyroid no dia a dia e na força.',
   'Topo: pelo menos 0,8 mm de espessura. Topo liso (ironing) só em peça de PLA para vender com topo plano grande.',
   'Temperatura do bico: volta para a faixa do filamento quando está fora.',
@@ -31,6 +33,7 @@ const model = v => String(v || '').replace(/\s+\d\.\d+ nozzle.*$/, '').trim();
 
 /** pieces é o resultado de analyze(), ou null quando não deu para medir a peça. printer é a impressora da pessoa, se não for a do arquivo. */
 function autoAdjust(p, use, pieces, printer) {
+  if (use === 'outro') use = 'dia'; // o Fatiô não interpreta o texto: fica no meio-termo firme, e a IA lê o resto
   const c = p.cfg, out = [], warnings = [];
   const add = (chave, valor, titulo, motivo) => { if (chave in c) out.push({ chave, valor, titulo, motivo }); };
   const nozzle = num(c.nozzle_diameter) || 0.4, looks = use === 'decorar' || use === 'vender';

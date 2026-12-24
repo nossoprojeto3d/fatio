@@ -10,7 +10,7 @@ export type Change = {
   conflicts: string[]
   risky?: boolean
 }
-export type Pedido = { printer?: string; brand: string; use: string; notes: string }
+export type Pedido = { printer?: string; brand: string; use: string }
 export type Project = {
   zip: unknown
   cfg: Record<string, unknown>

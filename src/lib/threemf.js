@@ -357,7 +357,6 @@ function buildSummary(p, f, fileName, found) {
   if (f.printer && d.printer && f.printer !== d.printer) L.push('Atenção: o arquivo foi feito para ' + d.printer + ' e a pessoa vai trocar a impressora no Bambu Studio. Sugira valores que sirvam na ' + f.printer + '.');
   L.push('Marca do filamento: ' + (f.brand === 'Outros' ? 'não listada (use um perfil genérico e conservador)' : f.brand));
   L.push('Uso da peça: ' + f.use);
-  if (f.notes) L.push('O que a pessoa quer melhorar: ' + f.notes);
   if (p.cfg.curr_bed_type) L.push('Mesa em uso: ' + p.cfg.curr_bed_type + ' (só a temperatura desta mesa vale)');
   L.push('');
   L.push('Projeto: ' + (fileName || 'sem nome') + (p.app ? ' | ' + p.app : '') + ' | ' + (p.plates || 1) + ' placa(s) | ' + p.objects.length + ' objeto(s)');
