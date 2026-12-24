@@ -887,17 +887,19 @@ export default function App() {
                         </div>
                         <fieldset>
                           <legend className="mb-2 font-medium">Para que serve a peça?</legend>
-                          <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap">
+                          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                             {USES.map((u) => (
-                              <label key={u.id} className={cn(OPCAO, "last:col-span-2 lg:px-4")}>
-                                <input type="radio" name="uso" value={u.id} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
-                                {u.label}
+                              <label key={u.id} className={cn(OPCAO, "last:col-span-full")}>
+                                <input type="radio" name="uso" value={u.id} aria-label={u.label} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
+                                {u.id === "outro" && uso === "outro" ? (
+                                  // O próprio botão vira o campo de escrever
+                                  <input id="fUso" aria-label="Escreva para que serve a peça" autoComplete="off" maxLength={200} value={usoTexto} onChange={(e) => { setUsoTexto(e.target.value); limparIa() }} placeholder="Ex.: suporte que fica no sol" className="w-full min-w-0 bg-transparent text-base text-ellipsis outline-none placeholder:text-muted-foreground" />
+                                ) : (
+                                  u.label
+                                )}
                               </label>
                             ))}
                           </div>
-                          {uso === "outro" && (
-                            <Input id="fUso" aria-label="Escreva para que serve a peça" autoComplete="off" maxLength={200} value={usoTexto} onChange={(e) => { setUsoTexto(e.target.value); limparIa() }} placeholder="Ex.: suporte que fica no sol" className={cn(CAMPO, "mt-2")} />
-                          )}
                         </fieldset>
                       </div>
                       <ParceiroLateral className="mx-8 mb-5 w-[332px] shrink-0 max-lg:hidden" />
