@@ -331,7 +331,8 @@ function detect(p) {
 }
 
 /* ---------- Resumo para a IA ---------- */
-function buildSummary(p, f, fileName) {
+/** found: o que o Fatiô descobriu sozinho ({ pieces, applied, refused, warnings }), para a IA somar em vez de recomeçar. */
+function buildSummary(p, f, fileName, found) {
   const d = detect(p), L = [];
   L.push('Preciso ajustar as configurações de um projeto do Bambu Studio antes de fatiar.');
   L.push('');
@@ -348,6 +349,32 @@ function buildSummary(p, f, fileName) {
   const ov = p.objects.filter(o => o.overrides.length);
   if (ov.length) L.push('Objetos com ajuste próprio: ' + ov.map(o => o.name + ' (' + o.overrides.join(', ') + ')').join('; '));
   L.push('');
+  if (found) {
+    if (found.pieces && found.pieces.length) {
+      L.push('Medidas das peças, na posição em que estão na mesa:');
+      for (const x of found.pieces.slice(0, 12)) {
+        const name = (p.objects.find(o => o.id === x.id) || {}).name || 'peça';
+        L.push('- ' + name + ': altura ' + x.altura.toFixed(1) + ' mm; apoio na mesa ' + (x.base / 100).toFixed(1) + ' cm²; área no ar sem apoio ' + (x.suporte / 100).toFixed(1)
+          + ' cm²; topo plano ' + (x.topoPlano / 100).toFixed(1) + ' cm²; superfície curva ' + Math.round(x.curvo * 100) + '%');
+      }
+      if (found.pieces.length > 12) L.push('- e mais ' + (found.pieces.length - 12) + ' peça(s)');
+      L.push('');
+    }
+    if (found.applied.length) {
+      L.push('Ajustes que o Fatiô já fez pela forma e pelo uso da peça (já estão nos valores abaixo):');
+      for (const r of found.applied) L.push('- ' + r.key + ': ' + fmtVal(r.spec, r.before) + ' -> ' + fmtVal(r.spec, r.after) + ' (' + r.reason + ')');
+      L.push('');
+    }
+    if (found.refused.length) {
+      L.push('A pessoa não quis estes ajustes, não sugira de novo: ' + found.refused.map(r => r.key).join(', '));
+      L.push('');
+    }
+    if (found.warnings.length) {
+      L.push('Avisos do Fatiô:');
+      for (const w of found.warnings) L.push('- ' + w);
+      L.push('');
+    }
+  }
   L.push('Configurações atuais (chave = valor):');
   for (const g of GROUPS) {
     const keys = Object.keys(S).filter(k => S[k].group === g && k in p.cfg);
@@ -359,7 +386,10 @@ function buildSummary(p, f, fileName) {
     }
   }
   L.push('');
-  L.push('Se precisar, pesquise as recomendações do fabricante do filamento e as especificações da impressora antes de responder.');
+  L.push('O que fazer: some o seu conhecimento ao que o Fatiô já fez. Mantenha os ajustes dele e só mude um deles se tiver motivo forte, explicado no "motivo".');
+  L.push('Olhe principalmente o que ele não cobre: temperatura do bico e da mesa, ventoinha, velocidades, vazão, costura e detalhes do suporte.');
+  L.push('Antes de responder, pesquise na internet a recomendação atual do fabricante para este filamento e da Bambu Lab para esta impressora. No "motivo", diga de onde veio o número. Se não conseguir pesquisar ou não achar, diga isso e seja conservador.');
+  if (p.fixedLayers) L.push('Não mude layer_height nem initial_layer_print_height: o projeto tem pausa, troca de cor ou camada própria presa à altura atual.');
   L.push('Responda SOMENTE com um bloco de código JSON neste formato:');
   L.push('{"resumo":"uma frase","alteracoes":[{"chave":"layer_height","valor":"0.16","motivo":"explicação curta"}]}');
   L.push('Regras: use apenas chaves da lista acima; mantenha o mesmo formato de valor (ex.: "15%" para densidade); ' + (materials(p.cfg).length > 1

@@ -28,7 +28,7 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
 
 ## Arquivos
 
-- `src/App.tsx`: duas telas. A home (nome "Fatiô" grande em laranja, a frase "Seu arquivo pronto para imprimir.", cena 3D, "Começar", "Ver um exemplo" e os 3 passos; ocupa exatamente a altura da tela, sem rolar) e a ferramenta em `#ferramenta`, também na altura da tela. Na ferramenta, a pessoa escolhe o arquivo e já vê "Pronto. Fizemos N ajustes": à esquerda a miniatura que vem no 3MF e "Para que serve a peça?"; à direita os ajustes em português simples e o botão de baixar, preso embaixo. "Quero refinar com a minha IA" troca só o lado direito. No celular é tudo numa coluna que rola por dentro. O voltar do navegador e o ‹ levam à home; ler um arquivo (arrastar, exemplo) abre a ferramenta.
+- `src/App.tsx`: duas telas. A home (nome "Fatiô" grande em laranja, a frase "Seu arquivo pronto para imprimir.", cena 3D, "Começar", "Ver um exemplo" e os 3 passos; ocupa exatamente a altura da tela, sem rolar) e a ferramenta em `#ferramenta`, também na altura da tela. Na ferramenta, a pessoa escolhe o arquivo e já vê "Pronto. Fizemos N ajustes": à esquerda a miniatura que vem no 3MF e "Para que serve a peça?"; à direita os ajustes em português simples e o botão de baixar, preso embaixo. "Refinar com a minha IA" troca só o lado direito, e "Otimizar outro arquivo" fica sempre embaixo do botão de baixar. No celular é tudo numa coluna que rola por dentro. O voltar do navegador e o ‹ andam um passo por vez (conferir, IA, ajustes, escolher arquivo, home); cada passo é uma entrada numerada no histórico (`passo`). O logo leva direto à home. Ler um arquivo (arrastar, exemplo) abre a ferramenta.
 - `src/lib/analise.js` (roda em `analise.worker.js`, fora da tela principal): mede cada peça na posição em que está na mesa (altura, apoio, partes no ar, topo plano, curvas). Lê o XML direto dos bytes para caber na memória do celular.
 - `src/lib/automatico.js`: as regras que viram ajuste, com título e motivo. Testes em `tests/automatico.test.mjs`.
 - `src/components/print-scene.tsx`: vaso sendo impresso camada por camada (Three.js). Pausa fora da tela e fica parado com movimento reduzido.
@@ -67,6 +67,10 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
   - Posição da peça (`betterSide` em `analise.js`): só avisa, não vira, porque virar muda a face que fica bonita e tira do lugar as pausas. Avisa quando outro lado apoia no mínimo 4 cm² e não menos que hoje, e deixa no máximo 30% da área no ar. Fica calado se o projeto tem pausa ou troca de cor por altura. Nos 101 projetos do Mac avisou em 2, e nos 2 o Bambu Studio escolheu a mesma posição. Não copie a orientação automática dele sem esse filtro: ela pôs a varinha em pé com 265 mm, acima do que a A1 imprime.
   - A busca de posição demora mais, então o worker manda as medidas primeiro e a posição depois.
   - Não conserta malha: só avisa. Por isso a tela nunca promete resultado perfeito.
+- **Fatiô mais IA** (Junior, 23/12/2026): a IA soma, não recomeça. O resumo leva as medidas das peças, os ajustes feitos com o motivo, os que a pessoa recusou e os avisos, e pede para a IA pesquisar a recomendação atual do fabricante e dizer a fonte. O arquivo sai com o automático mais o que a IA mudou.
+  - Se a IA tirar uma proteção que a medida pede (suporte com parte no ar, borda de peça alta), a mudança chega desmarcada e com aviso (`guardAi` em `automatico.js`).
+  - Teste com IA real no presépio: 2 ajustes do Fatiô mantidos e 11 somados, todos dentro dos limites. A resposta varia, e algumas fontes foram anúncios de loja: por isso a pessoa confere antes de baixar.
+  - Conexão automática com a IA descartada: chave de API é cobrada à parte e difícil para iniciante, e IA paga por nós tem custo.
 - Tela enxuta (23/12/2026): saíram a barra de etapas e os campos impressora, bico, AMS, filamento e prioridade: o que importa vem do arquivo. Marca e "O que você quer melhorar?" ficam só na tela da IA. A preferência antiga guardada no navegador é mantida inteira; só `brand` é regravada.
 - Aviso flutuante só para erro. O resto aparece no próprio título, porque o aviso cobria o topo no celular.
 - No navegador de dentro do Instagram e do Facebook aparece um aviso para abrir no navegador, porque o download pode falhar lá. Falta testar num celular de verdade.
@@ -88,5 +92,5 @@ Usado pelo `/conferir-site` com `npm run dev`, no celular (390px) e no desktop (
 3. Enviar um `.3mf` de teste. Se não houver na máquina, pergunte ao usuário qual usar. Aparecem miniatura, impressora, bico, filamento e os ajustes.
 4. Trocar "Para que serve a peça?" refaz a lista na hora. Desmarcar um ajuste muda a contagem, e o arquivo baixado mantém o valor original dele; sem nenhum marcado, o botão trava.
 5. Baixar: o título vira "Arquivo baixado." e o `-ajustado.3mf` abre com os valores mostrados.
-6. "Quero refinar com a minha IA": copiar o resumo, colar um JSON com uma chave fora da faixa (aparece ignorada), desmarcar um ajuste e baixar. O arquivo sai com o automático mais o que foi marcado.
+6. "Refinar com a minha IA": copiar o resumo, colar um JSON com uma chave fora da faixa (aparece ignorada), desmarcar um ajuste e baixar. O arquivo sai com o automático mais o que foi marcado.
 7. Enviar um arquivo que não é 3MF mostra o erro na tela.

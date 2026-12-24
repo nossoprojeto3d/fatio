@@ -8,6 +8,7 @@ export type Change = {
   status: "change" | "same" | "bad"
   msg: string
   conflicts: string[]
+  risky?: boolean
 }
 export type Pedido = { brand: string; use: string; notes: string }
 export type Project = {
@@ -23,7 +24,13 @@ export type Project = {
 }
 export function openProject(buf: ArrayBuffer | Uint8Array): Promise<Project>
 export function detect(p: Project): { printer: string; nozzle: string; types: string[]; names: string[]; colours: string[] }
-export function buildSummary(p: Project, f: Pedido, fileName: string): string
+export type Achados = {
+  pieces: { id: string; altura: number; base: number; suporte: number; topoPlano: number; curvo: number }[] | null
+  applied: Change[]
+  refused: Change[]
+  warnings: string[]
+}
+export function buildSummary(p: Project, f: Pedido, fileName: string, found?: Achados): string
 export function extractJson(text: string): unknown
 export function evaluateChanges(p: Project, data: unknown): Change[]
 export function applyChanges(p: Project, accepted: Change[]): Project

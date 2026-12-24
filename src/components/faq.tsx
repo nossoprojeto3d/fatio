@@ -19,7 +19,7 @@ const QA: [string, string][] = [
   ],
   [
     "Meu arquivo vai para algum servidor?",
-    "Não. Ele é lido e ajustado dentro do seu navegador. Se você quiser refinar com a sua IA, só o texto do resumo sai daqui, e é você quem copia e cola.",
+    "Não. Ele é lido e ajustado dentro do seu navegador. Se você quiser refinar com a sua IA, só um texto com as medidas e as configurações sai daqui, e é você quem copia e cola.",
   ],
   [
     "Tem custo?",

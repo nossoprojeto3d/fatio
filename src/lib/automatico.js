@@ -82,4 +82,17 @@ function autoAdjust(p, use, pieces) {
   return { items, warnings };
 }
 
-export { autoAdjust, USES };
+/** Marca as sugestões da IA que tirariam uma proteção que a medida da peça pede. Elas chegam desmarcadas (risky). */
+function guardAi(changes, applied, pieces) {
+  const air = (pieces || []).some(x => x.suporte > 0);
+  return changes.map(r => {
+    if (r.status !== 'change') return r;
+    if (air && (r.key === 'enable_support' ? String(r.after) === '0' : r.key === 'support_type' && /manual/.test(String(r.after)) && !/manual/.test(String(r.before))))
+      return { ...r, risky: true, msg: 'A peça tem parte no ar. Sem o suporte automático, ela pode cair.' };
+    if (r.key.startsWith('brim_') && applied.some(a => a.key === r.key) && (r.key === 'brim_type' ? r.after !== 'outer_and_inner' : num(r.after) < num(r.before)))
+      return { ...r, risky: true, msg: 'A peça é alta e apoia pouco na mesa. Sem essa borda, ela pode soltar.' };
+    return r;
+  });
+}
+
+export { autoAdjust, guardAi, USES };

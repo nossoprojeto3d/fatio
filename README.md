@@ -10,7 +10,7 @@ App web que ajusta o projeto do Bambu Studio sozinho. Você envia o `.3mf`, diz 
 2. **Ajustes:** com essas medidas e o uso (decorar, dia a dia, aguentar força ou vender), ele muda só o que precisa e explica cada mudança.
 3. **Baixar:** sai o `-ajustado.3mf`. É só abrir no Bambu Studio e fatiar.
 
-Quem quiser vai além em "Quero refinar com a minha IA": copia um resumo, cola no Claude, ChatGPT ou Gemini e traz a resposta de volta, com a própria conta.
+Quem quiser vai além em "Refinar com a minha IA": copia um resumo com o que o Fatiô mediu e ajustou, cola no Claude, ChatGPT ou Gemini e traz a resposta de volta, com a própria conta.
 
 Só entram configurações conhecidas e dentro de faixas seguras para aquele projeto (cerca de 55 chaves): a temperatura segue a faixa do filamento e a altura de camada segue o bico, lidas do próprio arquivo. O app não vira a peça nem conserta modelo com defeito: nesses casos, avisa.
 

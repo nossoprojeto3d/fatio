@@ -37,7 +37,7 @@ import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { ConsentBanner } from "@/components/consent-banner"
 import { applyChanges, buildModified, buildSummary, detect, evaluateChanges, extractJson, fmtVal, makeExample, openProject, type Change, type Project } from "@/lib/threemf"
-import { autoAdjust, USES, type Peca, type UseId } from "@/lib/automatico"
+import { autoAdjust, guardAi, USES, type Peca, type UseId } from "@/lib/automatico"
 
 // A cena 3D é pesada (Three.js): carrega à parte, depois do resto da página.
 const PrintScene = lazy(() => import("@/components/print-scene"))
@@ -57,6 +57,8 @@ const IAS = [
 const NAVEGADOR_INTERNO = /Instagram|FBAN|FBAV/.test(navigator.userAgent)
 
 type Tela = "home" | "ferramenta"
+/** Em que passo está a entrada atual do histórico. Sem número: 1 na ferramenta, 0 no início. */
+const passoDoHistorico = () => (location.hash === "#ferramenta" ? ((history.state as { passo?: number } | null)?.passo ?? 1) : 0)
 const lerTela = (): Tela => (location.hash === "#ferramenta" ? "ferramenta" : "home")
 
 const STATUS_LABEL = { change: "Muda", same: "Já está assim", bad: "Ignorada" } as const
@@ -124,9 +126,18 @@ function trackSpot(e: React.PointerEvent<HTMLElement>) {
 /** Barra de ações, presa embaixo do painel. */
 function Acoes({ children }: { children: ReactNode }) {
   return (
-    <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-card/95 px-4 py-3 backdrop-blur sm:px-6 lg:px-7">
+    <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-card px-4 py-3 sm:px-6 lg:px-7">
       {children}
     </div>
+  )
+}
+
+/** Ação secundária embaixo do botão principal. */
+function LinkAcao({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="min-h-11 rounded text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      {children}
+    </button>
   )
 }
 
@@ -264,11 +275,11 @@ export default function App() {
   const lido = useMemo(() => (project ? detect(project) : null), [project])
   const auto = useMemo(() => (project && !medindo ? autoAdjust(project, uso, pecas) : { items: [], warnings: [] }), [project, medindo, uso, pecas])
   const ativos = useMemo(() => auto.items.filter((it) => !fora.includes(it.key)), [auto, fora])
-  // A IA parte do projeto já ajustado e só refina.
+  // A IA parte do projeto já ajustado e recebe o que o Fatiô mediu, fez e avisou, para somar por cima.
   const base = useMemo(() => (project ? applyChanges(project, ativos) : null), [project, ativos])
   const summary = useMemo(
-    () => (ia && base ? buildSummary(base, { brand: marca, use: USES.find((u) => u.id === uso)!.summary, notes: notas }, fileName) : ""),
-    [ia, base, marca, uso, notas, fileName]
+    () => (ia && base ? buildSummary(base, { brand: marca, use: USES.find((u) => u.id === uso)!.summary, notes: notas }, fileName, { pieces: pecas, applied: ativos, refused: auto.items.filter((it) => fora.includes(it.key)), warnings: auto.warnings }) : ""),
+    [ia, base, marca, uso, notas, fileName, pecas, ativos, auto, fora]
   )
   const miniatura = useMemo(() => (project?.thumb ? URL.createObjectURL(project.thumb) : ""), [project])
   useEffect(() => () => URL.revokeObjectURL(miniatura), [miniatura])
@@ -285,10 +296,46 @@ export default function App() {
     track("abrir_ferramenta")
   }
 
+  // Voltar um passo por vez, na seta do app e no voltar do celular: cada passo é uma entrada no histórico, com o número dele.
+  // 0 início, 1 escolher o arquivo, 2 ajustes, 3 refinar com a IA, 4 conferir a resposta.
+  const passo = tela === "home" ? 0 : !project ? 1 : !ia ? 2 : !applied ? 3 : 4
+  const passoAtual = useRef(passo)
+  passoAtual.current = passo
+  useEffect(() => {
+    const noHistorico = passoDoHistorico()
+    for (let n = noHistorico + 1; n <= passo; n++) if (n > 1) history.pushState({ passo: n }, "", "#ferramenta")
+    if (passo > 0 && passo < noHistorico) history.go(passo - noHistorico)
+  }, [passo])
+  const irParaPasso = useRef<(n: number) => void>(() => {})
+  irParaPasso.current = (n) => {
+    const agora = passoAtual.current
+    if (!n || !agora || n === agora) return
+    if (n > agora) {
+      // Avançar no navegador só vale até onde ainda há o que mostrar.
+      const podeIr = !project ? 1 : items.length ? 4 : 3
+      if (n > podeIr) return history.go(agora - n)
+    }
+    focusOnEnter.current = true
+    setDownloaded(false)
+    setApplied(n === 4)
+    setIa(n >= 3)
+    if (n === 1) {
+      worker.current?.terminate()
+      setMedindo(false)
+      setProject(null)
+      limparIa()
+    }
+  }
+  useEffect(() => {
+    const onPop = () => irParaPasso.current(passoDoHistorico())
+    window.addEventListener("popstate", onPop)
+    return () => window.removeEventListener("popstate", onPop)
+  }, [])
+
   function voltarHome() {
     if (veioDaHome.current) {
       veioDaHome.current = false
-      history.back()
+      history.go(-passo)
     } else {
       history.pushState(null, "", location.pathname + location.search)
       setTela("home")
@@ -343,6 +390,7 @@ export default function App() {
       limparIa()
       setIa(false)
       setFora([])
+      setNotas("")
       // O exemplo é um suporte de parede; o uso dele não pode sobrar para o arquivo da pessoa.
       setUso((u) => (example ? "forca" : isExample ? "decorar" : u))
       setPecas(null)
@@ -403,9 +451,9 @@ export default function App() {
     setApplyError("")
     if (!base) return
     try {
-      const result = evaluateChanges(base, extractJson(paste))
+      const result = guardAi(evaluateChanges(base, extractJson(paste)), ativos, pecas)
       setItems(result)
-      setChecked(Object.fromEntries(result.map((it, i) => [i, it.status === "change"])))
+      setChecked(Object.fromEntries(result.map((it, i) => [i, it.status === "change" && !it.risky])))
       setApplied(true)
       setDownloaded(false)
       const n = result.filter((it) => it.status === "change").length
@@ -484,7 +532,7 @@ export default function App() {
             <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 rounded-2xl border border-hairline-strong bg-background/70 px-3 shadow-[0_10px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:px-4">
               <div className="flex min-w-0 items-center gap-1">
                 {tela === "ferramenta" && (
-                  <Button variant="ghost" size="icon" className="-ml-1 shrink-0 text-muted-foreground hover:text-foreground" onClick={voltarHome} aria-label="Voltar ao início">
+                  <Button variant="ghost" size="icon" className="-ml-1 shrink-0 text-muted-foreground hover:text-foreground" onClick={() => (passo > 1 ? history.back() : voltarHome())} aria-label="Voltar">
                     <CaretLeft weight="bold" className="size-5" />
                   </Button>
                 )}
@@ -753,7 +801,7 @@ export default function App() {
                           {isExample || !auto.items.length ? (
                             <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={() => fileInput.current?.click()}>
                               <UploadSimple weight="bold" />
-                              {isExample ? "Agora com o meu arquivo" : "Escolher outro arquivo"}
+                              {isExample ? "Agora com o meu arquivo" : "Otimizar outro arquivo"}
                             </Button>
                           ) : (
                             <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={download} disabled={busy || !ativos.length}>
@@ -761,9 +809,10 @@ export default function App() {
                               {busy ? "Gerando…" : downloaded ? "Baixar de novo" : "Baixar arquivo ajustado"}
                             </Button>
                           )}
-                          <button type="button" onClick={() => trocarTela(true)} className="mx-auto min-h-11 rounded px-3 text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
-                            Quero refinar com a minha IA
-                          </button>
+                          <div className="flex flex-wrap justify-center gap-x-3 sm:gap-x-5">
+                            <LinkAcao onClick={() => trocarTela(true)}>Refinar com <span className="max-[359px]:hidden">a minha </span>IA</LinkAcao>
+                            {!isExample && auto.items.length > 0 && <LinkAcao onClick={() => fileInput.current?.click()}>Otimizar outro arquivo</LinkAcao>}
+                          </div>
                         </div>
                       )}
                     </m.section>
@@ -896,12 +945,13 @@ export default function App() {
                           <ArrowLeft />
                           Voltar
                         </Button>
+                        {applied && !isExample && <LinkAcao onClick={() => fileInput.current?.click()}>Otimizar outro arquivo</LinkAcao>}
                         {!applied ? (
                           <Button size="lg" className={cn("h-12 rounded-xl px-5 max-sm:flex-1", paste.trim() && "btn-hot")} onClick={applyResponse} disabled={!paste.trim()}>
                             Conferir resposta
                           </Button>
                         ) : (
-                          <Button size="lg" className="btn-hot h-12 rounded-xl px-5 max-sm:flex-1" onClick={isExample ? () => fileInput.current?.click() : download} disabled={!isExample && (busy || (!selected.length && !ativos.length))}>
+                          <Button size="lg" className="btn-hot h-12 rounded-xl px-5 max-sm:w-full" onClick={isExample ? () => fileInput.current?.click() : download} disabled={!isExample && (busy || (!selected.length && !ativos.length))}>
                             {busy ? <CircleNotch weight="bold" className="animate-spin" /> : isExample ? <UploadSimple weight="bold" /> : <DownloadSimple weight="bold" />}
                             {busy ? "Gerando…" : isExample ? "Agora com o meu arquivo" : "Baixar arquivo ajustado"}
                           </Button>

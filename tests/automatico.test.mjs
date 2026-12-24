@@ -1,8 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { openProject, makeExample, buildModified, applyChanges, evaluateChanges } from "../src/lib/threemf.js"
+import { openProject, makeExample, buildModified, applyChanges, evaluateChanges, buildSummary } from "../src/lib/threemf.js"
 import { analyze } from "../src/lib/analise.js"
-import { autoAdjust } from "../src/lib/automatico.js"
+import { autoAdjust, guardAi } from "../src/lib/automatico.js"
 
 /* Monta um 3MF só com caixas, trocando a geometria do exemplo. */
 const caixas = async (boxes, transform = "1 0 0 0 1 0 0 0 1 0 0 0") => {
@@ -134,4 +134,35 @@ test("refinar com a IA parte do que o automático já ajustou", async () => {
   assert.equal(out.cfg.layer_height, "0.16")
   assert.ok(out.cfg.different_settings_to_system[0].split(";").includes("sparse_infill_pattern"))
   assert.equal(p.cfg.enable_support, "0", "o projeto original não muda")
+})
+
+test("o resumo para a IA leva o que o Fatiô mediu, fez, avisou e o que a pessoa recusou", async () => {
+  const { p } = await exemplo()
+  const pieces = [{ id: p.objects[0].id, altura: 80, base: 250, suporte: 320, topoPlano: 0, curvo: 0.4, virar: "" }]
+  p.cfg.enable_support = "0"
+  const auto = autoAdjust(p, "forca", pieces)
+  const refused = auto.items.filter((i) => i.key === "sparse_infill_density")
+  const applied = auto.items.filter((i) => i.key !== "sparse_infill_density")
+  const s = buildSummary(applyChanges(p, applied), { brand: "Voolt3D", use: "x", notes: "" }, "a.3mf", { pieces, applied, refused, warnings: ["Aviso de teste."] })
+  assert.match(s, /altura 80\.0 mm; apoio na mesa 2\.5 cm²; área no ar sem apoio 3\.2 cm²; .*curva 40%/)
+  assert.match(s, /- enable_support: .+ -> .+ \(Tem parte/)
+  assert.match(s, /enable_support = 1/)
+  assert.match(s, /não sugira de novo: sparse_infill_density/)
+  assert.match(s, /Aviso de teste/)
+  assert.match(s, /pesquise na internet/)
+})
+
+test("a IA não tira sozinha a proteção que a medida pede", () => {
+  const ch = (key, before, after) => ({ key, before, after, status: "change", msg: "", conflicts: [] })
+  const noAr = [{ suporte: 50 }], apoiada = [{ suporte: 0 }]
+  const risky = (c, applied = [], pieces = noAr) => !!guardAi([c], applied, pieces)[0].risky
+  assert.equal(risky(ch("enable_support", "1", "0")), true)
+  assert.equal(risky(ch("enable_support", "1", "0"), [], apoiada), false)
+  assert.equal(risky(ch("enable_support", "1", "0"), [], null), false)
+  assert.equal(risky(ch("support_type", "tree(auto)", "normal(manual)")), true)
+  assert.equal(risky(ch("support_type", "tree(auto)", "normal(auto)")), false)
+  assert.equal(risky(ch("brim_type", "outer_only", "no_brim"), [{ key: "brim_type" }]), true)
+  assert.equal(risky(ch("brim_type", "outer_only", "no_brim")), false)
+  assert.equal(risky(ch("brim_width", "5", "8"), [{ key: "brim_width" }]), false)
+  assert.equal(risky(ch("brim_width", "5", "2"), [{ key: "brim_width" }]), true)
 })
