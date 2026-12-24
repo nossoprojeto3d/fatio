@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m, useReducedMotion } from "motion/react"
 import { toast } from "sonner"
 import {
@@ -30,7 +30,7 @@ import { NativeSelect } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
 import { Toaster } from "@/components/ui/sonner"
 import { Duvidas, Footer } from "@/components/faq"
-import { ParceiroLateral } from "@/components/parceiro"
+import { Parceiro } from "@/components/parceiro"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { ConsentBanner } from "@/components/consent-banner"
@@ -55,10 +55,10 @@ const IAS = [
 // O navegador de dentro do Instagram e do Facebook pode não baixar arquivos gerados na página.
 const NAVEGADOR_INTERNO = /Instagram|FBAN|FBAV/.test(navigator.userAgent)
 
-const TITULO = "text-[26px] leading-tight font-semibold tracking-[-0.03em] outline-none lg:text-[34px]"
+const TITULO = "text-[1.625rem] leading-tight font-semibold tracking-[-0.03em] outline-none lg:text-[2.125rem]"
 const CAMPO = "h-11 w-full rounded-xl bg-background/60 text-base md:text-base dark:bg-background/60"
 const OPCAO =
-  "flex min-h-11 cursor-pointer items-center rounded-xl border border-input px-3 py-2 text-[15px] leading-tight text-foreground/85 transition-colors hover:border-primary/60 has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
+  "flex min-h-11 cursor-pointer items-center rounded-xl border border-input px-3 py-2 text-[0.9375rem] leading-tight text-foreground/85 transition-colors hover:border-primary/60 has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
 const RODAPE = "sticky bottom-0 z-10 grid border-t border-hairline bg-card px-4 py-3 sm:px-6 lg:px-8 lg:py-4"
 
 type Tela = "home" | "ferramenta"
@@ -181,7 +181,7 @@ function trackSpot(e: React.PointerEvent<HTMLElement>) {
 
 function Aviso({ children }: { children: ReactNode }) {
   return (
-    <p className="mt-2 flex items-start gap-2.5 rounded-xl bg-warn-bg px-3.5 py-3 text-[15px] leading-snug text-warn">
+    <p className="mt-2 flex items-start gap-2.5 rounded-xl bg-warn-bg px-3.5 py-3 text-[0.9375rem] leading-snug text-warn">
       <Warning weight="duotone" className="mt-0.5 size-5 shrink-0" />
       {children}
     </p>
@@ -194,6 +194,34 @@ function LinkAcao({ onClick, className, children }: { onClick: () => void; class
     <button type="button" onClick={onClick} className={cn("min-h-11 rounded text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50", className)}>
       {children}
     </button>
+  )
+}
+
+/** Traz o erro para a vista quando ele aparece: no celular a tela pode estar rolada. */
+const mostrar = (e: HTMLElement | null) => e?.scrollIntoView({ block: "center" })
+
+/** Enquanto a ferramenta está na tela, letras, campos e botões crescem com a janela (`.escala` no index.css). */
+function Escala() {
+  useLayoutEffect(() => {
+    document.documentElement.classList.add("escala")
+    return () => document.documentElement.classList.remove("escala")
+  }, [])
+  return null
+}
+
+/** Os três passos, em linha (computador; no celular são as barrinhas). */
+function Etapas({ nomes, atual }: { nomes: string[]; atual: number }) {
+  return (
+    <ol className="flex flex-wrap gap-x-5 gap-y-2 max-lg:hidden">
+      {nomes.map((nome, i) => (
+        <li key={nome} aria-current={atual === i + 1 ? "step" : undefined} className={cn("flex items-center gap-2 text-[0.9375rem]", atual === i + 1 ? "font-medium" : "text-muted-foreground")}>
+          <span className={cn("grid size-7 place-items-center rounded-full border text-sm font-semibold", atual === i + 1 ? "border-primary bg-primary text-primary-foreground" : atual > i + 1 ? "border-primary text-primary-ink" : "border-input")}>
+            {atual > i + 1 ? <Check weight="bold" aria-label="Feito" /> : i + 1}
+          </span>
+          {nome}
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -220,7 +248,7 @@ function ImagemPeca({ imagens, className }: { imagens: string[]; className?: str
           ))}
         </div>
       ) : (
-        <Cube weight="duotone" className="absolute inset-0 m-auto size-16 text-primary-ink" />
+        <Cube weight="duotone" className="absolute inset-0 m-auto size-16 text-primary-ink max-lg:bottom-5 max-lg:size-14" />
       )}
       {n > 1 && (
         <>
@@ -414,8 +442,8 @@ export default function App() {
   }
 
   // Voltar um passo por vez, na seta do app e no voltar do celular: cada passo é uma entrada no histórico, com o número dele.
-  // 0 início, 1 escolher o arquivo, 2 sua peça, 3 sua IA, 4 conferir.
-  const passo = tela === "home" ? 0 : !project ? 1 : !ia ? 2 : !applied ? 3 : 4
+  // 0 início, 1 sua peça (com ou sem arquivo), 2 sua IA, 3 conferir.
+  const passo = tela === "home" ? 0 : !project || !ia ? 1 : !applied ? 2 : 3
   const passoAtual = useRef(passo)
   passoAtual.current = passo
   useEffect(() => {
@@ -429,19 +457,13 @@ export default function App() {
     if (!n || !agora || n === agora) return
     if (n > agora) {
       // Avançar no navegador só vale até onde ainda há o que mostrar.
-      const podeIr = !project ? 1 : linhas ? 4 : 3
+      const podeIr = !project ? 1 : linhas ? 3 : 2
       if (n > podeIr) return history.go(agora - n)
     }
     focusOnEnter.current = true
     setDownloaded(false)
-    setApplied(n === 4)
-    setIa(n >= 3)
-    if (n === 1) {
-      worker.current?.terminate()
-      setMedindo(false)
-      setProject(null)
-      limparIa()
-    }
+    setApplied(n === 3)
+    setIa(n >= 2)
   }
   useEffect(() => {
     const onPop = () => irParaPasso.current(passoDoHistorico())
@@ -507,9 +529,10 @@ export default function App() {
       setIsExample(example)
       limparIa()
       setIa(false)
-      setUsoTexto("")
+      // O que a pessoa respondeu antes de escolher o primeiro arquivo vale para ele
+      if (project || example) setUsoTexto("")
       // O exemplo é um suporte de parede; o uso dele não pode sobrar para o arquivo da pessoa.
-      setUso((u) => (example ? "forca" : isExample || u === "outro" ? "decorar" : u))
+      setUso((u) => (example ? "forca" : isExample || (project && u === "outro") ? "decorar" : u))
       setPecas(null)
       setMedindo(true)
       medir(buf, worker, (r) => {
@@ -618,14 +641,10 @@ export default function App() {
       ? "Olhando a peça"
       : downloaded
         ? "Baixado: abra no Bambu Studio e clique em fatiar"
-        : `Passo ${passo - 1} de 3`
+        : `Passo ${passo} de 3`
 
   const detalhes = [lido?.printer, lido?.nozzle && "bico " + lido.nozzle.replace(".", ","), [...new Set(lido?.types)].join(" e ")].filter(Boolean).join(" · ")
-  const etapas = [
-    ["Sua peça", passo > 2 ? [impressora, usoDito || usoAtual.label.toLowerCase()].filter(Boolean).join(" · ") : "Impressora e para que ela serve"],
-    ["Sua IA", passo > 3 ? (isExample ? "Resposta de exemplo" : `${iaNome} respondeu`) : "Mande o pedido e traga a resposta"],
-    ["Conferir", "Escolha o que fica e baixe"],
-  ]
+  const etapas = ["Sua peça", "Sua IA", "Conferir"]
 
   const panel = {
     initial: reduce ? { opacity: 0 } : { opacity: 0, y: 18, filter: "blur(6px)" },
@@ -670,7 +689,7 @@ export default function App() {
         <div className="grain relative min-h-dvh overflow-x-clip">
           {/* Navegação flutuante */}
           <header className="fixed inset-x-0 top-3 z-40 px-3 sm:top-4">
-            <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 rounded-2xl border border-hairline-strong bg-background/70 px-3 shadow-[0_10px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:px-4">
+            <div className={cn("mx-auto flex h-14 items-center justify-between gap-3 rounded-2xl border border-hairline-strong bg-background/70 px-3 shadow-[0_10px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:px-4", tela === "home" && "max-w-6xl")}>
               <div className="flex min-w-0 items-center gap-1">
                 {tela === "ferramenta" && (
                   <Button variant="ghost" size="icon" className="-ml-1 shrink-0 text-muted-foreground hover:text-foreground" onClick={() => (passo > 1 ? history.back() : voltarHome())} aria-label="Voltar">
@@ -683,7 +702,7 @@ export default function App() {
                   className="flex min-w-0 items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   <img src={LOGO} alt="" width={32} height={32} className="size-8 object-contain" />
-                  <span className="truncate text-[15px] font-semibold tracking-tight">
+                  <span className="truncate text-[0.9375rem] font-semibold tracking-tight">
                     <span className="max-sm:hidden">Nosso Projeto 3D </span>
                     <span className="font-normal text-muted-foreground"><span className="max-sm:hidden">/ </span>Fatiô</span>
                   </span>
@@ -691,7 +710,7 @@ export default function App() {
               </div>
               <nav aria-label="Atalhos" className="flex items-center gap-1">
                 <Button variant="ghost" className="h-9 gap-1.5 px-3 text-sm text-muted-foreground hover:text-foreground" onClick={() => setDuvidas(true)}>
-                  <ChatCircleText className="size-[18px]" />
+                  <ChatCircleText className="size-4.5" />
                   Dúvidas
                 </Button>
                 <Button asChild variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
@@ -720,7 +739,7 @@ export default function App() {
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.6, ease: EASE }}
-                  className="flex w-fit items-center gap-2 rounded-full border border-hairline-strong bg-card/60 px-3 py-1 text-[13px] text-muted-foreground"
+                  className="flex w-fit items-center gap-2 rounded-full border border-hairline-strong bg-card/60 px-3 py-1 text-[0.8125rem] text-muted-foreground"
                 >
                   <Cube weight="duotone" className="size-4 text-primary-ink" />
                   Para projetos do Bambu Studio
@@ -740,11 +759,11 @@ export default function App() {
                   transition={{ duration: 0.7, delay: 0.55, ease: EASE }}
                   className="flex flex-wrap items-center gap-3"
                 >
-                  <Button size="lg" className="btn-hot h-12 rounded-xl px-5 text-[15px] max-sm:flex-1" onClick={abrirFerramenta}>
+                  <Button size="lg" className="btn-hot h-12 rounded-xl px-5 text-[0.9375rem] max-sm:flex-1" onClick={abrirFerramenta}>
                     Começar
                     <ArrowRight weight="bold" />
                   </Button>
-                  <Button size="lg" variant="ghost" className="h-12 rounded-xl px-4 text-[15px] text-muted-foreground hover:text-foreground max-sm:flex-1" onClick={loadExample}>
+                  <Button size="lg" variant="ghost" className="h-12 rounded-xl px-4 text-[0.9375rem] text-muted-foreground hover:text-foreground max-sm:flex-1" onClick={loadExample}>
                     Ver um exemplo
                     <ArrowRight />
                   </Button>
@@ -761,10 +780,10 @@ export default function App() {
                     [ChatCircleText, "Consulte sua IA"],
                     [DownloadSimple, "Escolha e baixe"],
                   ] as const).map(([Icone, texto], i) => (
-                    <li key={texto} className="flex flex-col gap-2 rounded-xl border border-hairline bg-card/50 p-3 text-[13.5px] leading-snug text-muted-foreground sm:flex-row sm:items-center">
+                    <li key={texto} className="flex flex-col gap-2 rounded-xl border border-hairline bg-card/50 p-3 text-[0.84375rem] leading-snug text-muted-foreground sm:flex-row sm:items-center">
                       <span className="flex items-center gap-1.5 text-foreground">
                         <span className="font-mono text-xs text-primary-ink">{i + 1}</span>
-                        <Icone weight="duotone" className="size-[18px] text-primary-ink" />
+                        <Icone weight="duotone" className="size-4.5 text-primary-ink" />
                       </span>
                       {texto}
                     </li>
@@ -789,40 +808,11 @@ export default function App() {
           ) : (
           <m.div key="ferramenta" initial={{ opacity: 0, y: reduce ? 0 : 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: EASE }}>
           {/* Ferramenta: três passos com a peça à vista; os ajustes só aparecem depois da resposta da IA */}
-          <main ref={toolRef} aria-label="Ferramenta" className="mx-auto flex h-dvh max-w-6xl flex-col px-3 pt-[84px] pb-3 sm:px-6 lg:pt-[92px] lg:pb-5">
+          <main ref={toolRef} aria-label="Ferramenta" className="flex h-dvh flex-col px-3 pt-21 pb-3 sm:pt-22">
+            <Escala />
             <p role="status" aria-live="polite" className="sr-only">
               {statusText}
             </p>
-            {!project ? (
-              <div className="grid min-h-0 flex-1 content-center justify-items-center gap-4 overflow-y-auto">
-                <button
-                  type="button"
-                  onClick={() => fileInput.current?.click()}
-                  className="group grid w-full max-w-xl place-items-center gap-3 rounded-2xl border border-dashed border-input bg-card/60 px-6 py-12 text-center outline-none transition-[border-color,background-color] duration-300 hover:border-primary/70 hover:bg-primary/[0.04] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:px-16 sm:py-16"
-                >
-                  <span className="grid size-12 place-items-center rounded-xl border border-hairline-strong bg-card text-primary-ink transition-transform duration-500 group-hover:-translate-y-0.5">
-                    <UploadSimple weight="bold" className="size-6" />
-                  </span>
-                  <span className="grid gap-1">
-                    <span className="text-xl font-semibold tracking-tight">Escolher arquivo .3mf</span>
-                    <span className="text-muted-foreground">O Fatiô mede a peça e prepara o pedido para a sua IA</span>
-                  </span>
-                </button>
-                {fileError && (
-                  <Alert variant="destructive" className="max-w-xl">
-                    <WarningOctagon weight="duotone" />
-                    <AlertTitle>Não consegui usar este arquivo</AlertTitle>
-                    <AlertDescription>{fileError}</AlertDescription>
-                  </Alert>
-                )}
-                {NAVEGADOR_INTERNO && (
-                  <p className="max-w-xl text-center text-sm text-warn">Este navegador pode não baixar o arquivo. Toque nos três pontinhos e em abrir no navegador.</p>
-                )}
-                <button type="button" onClick={loadExample} className="rounded px-2 py-2 text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
-                  Ver um exemplo
-                </button>
-              </div>
-            ) : (
               <div
                 onPointerMove={trackSpot}
                 className="spotlight relative flex min-h-0 flex-1 overflow-hidden rounded-[1.4rem] border border-hairline-strong bg-card shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
@@ -830,46 +820,59 @@ export default function App() {
                 {/* Quem rola é esta caixa de dentro: se fosse a de fora, a borda acesa rolaria junto */}
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col max-lg:overflow-y-auto lg:flex-row">
                 {/* A peça, sempre à vista, e em que passo a pessoa está */}
-                <section aria-label="Sua peça" className="flex shrink-0 flex-col lg:w-[400px] lg:border-r lg:border-hairline">
-                  <ImagemPeca
-                    key={imagens[0]}
-                    imagens={imagens}
-                    className={cn("shrink-0 lg:h-auto lg:min-h-[140px] lg:flex-1", passo === 3 ? "h-[clamp(110px,27dvh,250px)]" : imagens.length > 1 ? "h-[clamp(138px,21dvh,200px)]" : "h-[clamp(92px,17dvh,170px)]")}
-                  />
-                  <div className="grid gap-4 p-6 pt-4 max-lg:hidden">
-                    <div className="flex items-center gap-2">
-                      <span className="grid min-w-0 flex-1">
-                        <span className="truncate font-medium" title={fileName}>{fileName}</span>
-                        <span className="truncate text-sm text-muted-foreground">{detalhes}</span>
-                      </span>
-                      {passo === 2 && <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>Trocar</Button>}
+                <section aria-label="Sua peça" className="flex shrink-0 flex-col lg:w-1/2 lg:border-r lg:border-hairline">
+                  {project ? (
+                    <ImagemPeca
+                      key={imagens[0]}
+                      imagens={imagens}
+                      className={cn("shrink-0 sm:max-lg:h-[34dvh] lg:h-auto lg:min-h-0 lg:flex-1", passo === 2 ? "h-[clamp(110px,27dvh,250px)]" : imagens.length > 1 ? "h-[clamp(138px,21dvh,200px)]" : "h-[clamp(92px,17dvh,170px)]")}
+                    />
+                  ) : (
+                    <div className="grid content-center justify-items-center gap-3 bg-[radial-gradient(circle_at_50%_45%,#3a3d45,#1b1c20_78%)] p-4 max-lg:pb-9 sm:max-lg:min-h-[34dvh] lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:p-8">
+                      {/* A caixa toda abre a escolha (o after do botão cobre tudo); o exemplo fica por cima */}
+                      <div className="group relative grid w-full max-w-md justify-items-center rounded-2xl border-2 border-dashed border-primary/60 bg-card/80 px-5 pt-4 pb-1 text-center transition-colors duration-300 hover:border-primary hover:bg-card has-[button:first-child:focus-visible]:ring-[3px] has-[button:first-child:focus-visible]:ring-ring/50 lg:pt-9 lg:pb-4">
+                        <button type="button" onClick={() => fileInput.current?.click()} className="grid justify-items-center gap-1 outline-none after:absolute after:inset-0 after:rounded-2xl">
+                          <span className="mb-1.5 grid size-11 place-items-center rounded-xl border border-hairline-strong bg-card text-primary-ink transition-transform duration-500 group-hover:-translate-y-0.5 [@media(max-height:600px)]:hidden">
+                            <UploadSimple weight="bold" className="size-5.5" />
+                          </span>
+                          <span className="text-xl font-semibold tracking-tight">Escolher arquivo .3mf</span>
+                          <span className="text-[0.9375rem] text-muted-foreground">A sua peça aparece aqui</span>
+                        </button>
+                        <button type="button" onClick={loadExample} className="relative min-h-11 rounded px-3 text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                          Ver um exemplo
+                        </button>
+                      </div>
+                      {fileError && (
+                        <Alert ref={mostrar} variant="destructive" className="max-w-md">
+                          <WarningOctagon weight="duotone" />
+                          <AlertTitle>Não consegui usar este arquivo</AlertTitle>
+                          <AlertDescription>{fileError}</AlertDescription>
+                        </Alert>
+                      )}
+                      {NAVEGADOR_INTERNO && (
+                        <p className="max-w-md text-center text-sm text-warn">Este navegador pode não baixar o arquivo. Toque nos três pontinhos e em abrir no navegador.</p>
+                      )}
                     </div>
-                    <ol className="grid gap-3">
-                      {etapas.map(([nome, texto], i) => (
-                        <li key={nome} aria-current={passo === i + 2 ? "step" : undefined} className="flex items-start gap-3">
-                          <span
-                            className={cn(
-                              "grid size-7 shrink-0 place-items-center rounded-full border text-sm font-semibold",
-                              passo === i + 2 ? "border-primary bg-primary text-primary-foreground" : passo > i + 2 ? "border-primary text-primary-ink" : "border-input text-muted-foreground"
-                            )}
-                          >
-                            {passo > i + 2 ? <Check weight="bold" aria-label="Feito" /> : i + 1}
-                          </span>
-                          <span className="grid min-w-0">
-                            <span className={cn("font-medium", passo < i + 2 && "text-muted-foreground")}>{nome}</span>
-                            <span className="truncate text-sm text-muted-foreground" title={texto}>{texto}</span>
-                          </span>
-                        </li>
-                      ))}
-                    </ol>
+                  )}
+                  <div className="grid gap-3 px-8 py-4 empty:hidden max-lg:hidden">
+                    {project && (
+                      <div className="flex items-center gap-2">
+                        <span className="grid min-w-0 flex-1">
+                          <span className="truncate font-medium" title={fileName}>{fileName}</span>
+                          <span className="truncate text-sm text-muted-foreground">{detalhes}</span>
+                        </span>
+                        {passo === 1 && <Button variant="ghost" className="-mr-3 h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>Trocar</Button>}
+                      </div>
+                    )}
+                    {passo === 1 && <Parceiro local="fatio_lateral" />}
                   </div>
                 </section>
 
                 {/* A tarefa do passo. No celular, o painel sobe por cima da peça. */}
                 <div className="relative flex min-w-0 flex-1 flex-col bg-card max-lg:-mt-5 max-lg:rounded-t-3xl lg:min-h-0">
                 <div aria-hidden="true" className="flex gap-1.5 px-4 pt-4 sm:px-6 lg:hidden">
-                  {etapas.map(([nome], i) => (
-                    <span key={nome} className={cn("h-1 flex-1 rounded-full", passo >= i + 2 ? "bg-primary" : "bg-input")} />
+                  {etapas.map((nome, i) => (
+                    <span key={nome} className={cn("h-1 flex-1 rounded-full", passo >= i + 1 ? "bg-primary" : "bg-input")} />
                   ))}
                 </div>
                 <AnimatePresence
@@ -882,17 +885,18 @@ export default function App() {
                     }
                   }}
                 >
-                  {!ia ? (
+                  {!project || !ia ? (
                     <m.section key="peca" aria-labelledby="s1" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className="grid flex-1 auto-rows-max content-start gap-4 px-4 pt-3 pb-4 sm:px-6 lg:gap-5 lg:overflow-y-auto lg:p-8 lg:pb-5">
+                      <div className="grid flex-1 auto-rows-max content-start gap-4 px-4 pt-3 pb-4 sm:px-6 lg:gap-5 lg:overflow-y-auto lg:px-8 lg:py-5 lg:[align-content:safe_center]">
+                        <Etapas nomes={etapas} atual={1} />
                         <h2 id="s1" ref={headingRef} tabIndex={-1} className={cn(TITULO, "max-lg:sr-only")}>Conte sobre a peça</h2>
-                        <div className="flex items-center gap-2 lg:hidden">
+                        {project && <div className="flex items-center gap-2 lg:hidden">
                           <span className="grid min-w-0 flex-1">
                             <span className="truncate font-medium">{fileName}</span>
                             <span className="truncate text-sm text-muted-foreground">{detalhes}</span>
                           </span>
                           <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>Trocar</Button>
-                        </div>
+                        </div>}
                         {/* No celular a marca vai para o fim: "Para que serve" muda mais o resultado e não pode ficar escondida */}
                         <div className="grid gap-4 max-sm:contents sm:grid-cols-2">
                           {!isExample && (
@@ -900,7 +904,7 @@ export default function App() {
                               <Label htmlFor="fPrinter" className="text-base font-medium">Sua impressora</Label>
                               <NativeSelect id="fPrinter" value={impressora} onChange={(e) => escolherImpressora(e.target.value)} className={CAMPO}>
                                 {[...new Set([lido?.printer ?? "", ...IMPRESSORAS])].map((n) => (
-                                  <option key={n} value={n}>{n || "Escolha"}</option>
+                                  <option key={n} value={n}>{n || (project ? "Escolha" : "A mesma do arquivo")}</option>
                                 ))}
                               </NativeSelect>
                             </Field>
@@ -916,7 +920,7 @@ export default function App() {
                         </div>
                         <fieldset>
                           <legend className="mb-2 font-medium">Para que serve a peça?</legend>
-                          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                          <div className="grid grid-cols-2 gap-2">
                             {USES.map((u) => (
                               <label key={u.id} className={cn(OPCAO, "last:col-span-full")}>
                                 <input type="radio" name="uso" value={u.id} aria-label={u.label} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
@@ -930,20 +934,21 @@ export default function App() {
                             ))}
                           </div>
                         </fieldset>
+                        <Parceiro local="fatio_celular" className="order-last lg:hidden" />
                       </div>
-                      <ParceiroLateral className="mx-8 mb-5 w-[332px] shrink-0 max-lg:hidden" />
                       <div className={RODAPE}>
-                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={continuar} disabled={uso === "outro" && !usoDito}>
-                          {uso === "outro" && !usoDito ? "Escreva para que ela serve" : <>Continuar <ArrowRight weight="bold" /></>}
+                        <Button size="lg" className="btn-hot h-13 rounded-xl text-base" onClick={continuar} disabled={!project || (uso === "outro" && !usoDito)}>
+                          {!project ? "Escolha o arquivo primeiro" : uso === "outro" && !usoDito ? "Escreva para que ela serve" : <>Continuar <ArrowRight weight="bold" /></>}
                         </Button>
                       </div>
                     </m.section>
                   ) : !applied || !linhas ? (
                     <m.section key="ia" aria-labelledby="s2" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className="flex flex-1 flex-col gap-4 px-4 pt-3 pb-4 *:shrink-0 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:p-8 lg:pb-5">
+                      <div className="flex flex-1 flex-col gap-4 px-4 pt-3 pb-4 *:shrink-0 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:py-5">
+                        <Etapas nomes={etapas} atual={2} />
                         <div>
                           <h2 id="s2" ref={headingRef} tabIndex={-1} className={TITULO}>Mande para a sua IA</h2>
-                          <p className="mt-1.5 text-muted-foreground lg:text-[17px]">
+                          <p className="mt-1.5 text-muted-foreground lg:text-[1.0625rem]">
                             {medindo ? "Medindo a peça para montar o pedido…" : isExample ? "Com o seu arquivo, você manda o pedido para a sua IA e traz a resposta. Aqui, ela já está pronta." : "Já medimos a peça e preparamos o pedido. Cole lá, copie a resposta e volte aqui."}
                           </p>
                         </div>
@@ -952,7 +957,7 @@ export default function App() {
                             <legend className="sr-only">Qual IA você usa?</legend>
                             <div className="grid grid-cols-3 gap-2">
                               {IAS.map((a) => (
-                                <label key={a.nome} className={cn(OPCAO, "justify-center gap-2 max-sm:px-1 max-[359px]:gap-1 max-[359px]:text-[13px]")}>
+                                <label key={a.nome} className={cn(OPCAO, "justify-center gap-2 max-sm:px-1 max-[359px]:gap-1 max-[359px]:text-[0.8125rem]")}>
                                   <input type="radio" name="ia" value={a.nome} checked={iaNome === a.nome} onChange={() => { setIaNome(a.nome); guardarPref({ ia: a.nome }) }} className="sr-only" />
                                   <img src={import.meta.env.BASE_URL + a.logo} alt="" className="size-5 shrink-0 max-[359px]:size-4" />
                                   {a.nome}
@@ -977,15 +982,15 @@ export default function App() {
                         {!medindo && (!aMao || inteiro) && (
                           <div className="flex min-h-36 flex-1 flex-col overflow-hidden rounded-xl border border-hairline-strong bg-background/50">
                             <div className="flex min-h-11 items-center justify-between gap-3 border-b border-hairline pl-4">
-                              <span className="text-[15px] font-medium">Seu pedido</span>
+                              <span className="text-[0.9375rem] font-medium">Seu pedido</span>
                               <Button variant="ghost" className="h-11 px-4 text-muted-foreground hover:text-foreground" onClick={() => setInteiro(!inteiro)}>{inteiro ? "Ver menos" : "Ver inteiro"}</Button>
                             </div>
                             <div className="relative flex-1">
                               {inteiro ? (
-                                <textarea id="summary" readOnly value={summary} aria-label="Pedido para a IA" spellCheck={false} className="absolute inset-0 size-full resize-none bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed text-muted-foreground outline-none" />
+                                <textarea id="summary" readOnly value={summary} aria-label="Pedido para a IA" spellCheck={false} className="absolute inset-0 size-full resize-none bg-transparent px-4 py-3 font-mono text-[0.8125rem] leading-relaxed text-muted-foreground outline-none" />
                               ) : (
                                 // Sem seleção: copiar daqui levaria o pedido incompleto
-                                <div tabIndex={0} role="region" aria-label="Parte do pedido" className="absolute inset-0 overflow-y-auto px-4 py-3 font-mono text-[13px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:ring-inset">{previa}</div>
+                                <div tabIndex={0} role="region" aria-label="Parte do pedido" className="absolute inset-0 overflow-y-auto px-4 py-3 font-mono text-[0.8125rem] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:ring-inset">{previa}</div>
                               )}
                             </div>
                           </div>
@@ -1008,7 +1013,7 @@ export default function App() {
                           </Button>
                         ) : (
                           <>
-                            <Button size="lg" variant={copiado ? "outline" : "default"} className={cn("h-13 rounded-xl text-base max-[359px]:px-2 max-[359px]:text-[15px]", !copiado && "btn-hot")} asChild>
+                            <Button size="lg" variant={copiado ? "outline" : "default"} className={cn("h-13 rounded-xl text-base max-[359px]:px-2 max-[359px]:text-[0.9375rem]", !copiado && "btn-hot")} asChild>
                               <a href={iaAtual.href} target="_blank" rel="noopener noreferrer" onClick={copiarPedido}>
                                 {copiado ? <Check weight="bold" /> : <Copy weight="bold" />}
                                 {copiado ? "Copiado. Abrir de novo" : `Copiar pedido e abrir o ${iaNome}`}
@@ -1022,11 +1027,12 @@ export default function App() {
                     </m.section>
                   ) : (
                     <m.section key="conferir" aria-labelledby="s3" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className="flex-1 px-4 pt-3 pb-4 sm:px-6 lg:overflow-y-auto lg:p-8">
-                        <h2 id="s3" ref={headingRef} tabIndex={-1} className={TITULO}>
+                      <div className="flex-1 px-4 pt-3 pb-4 sm:px-6 lg:overflow-y-auto lg:px-8 lg:py-5">
+                        <Etapas nomes={etapas} atual={3} />
+                        <h2 id="s3" ref={headingRef} tabIndex={-1} className={cn(TITULO, "lg:mt-4")}>
                           {downloaded ? "Arquivo baixado." : linhas.length ? "Escolha o que fica" : "Já está bem ajustado."}
                         </h2>
-                        <p className="mt-1.5 text-muted-foreground lg:text-[17px]">
+                        <p className="mt-1.5 text-muted-foreground lg:text-[1.0625rem]">
                           {downloaded
                             ? auto.swap ? "Antes de imprimir, siga o aviso abaixo." : "Agora abra no Bambu Studio e clique em fatiar."
                             : linhas.length
@@ -1064,7 +1070,7 @@ export default function App() {
                                       <span className={cn(l.from === "ia" && "text-primary-ink")}>{origem}</span>
                                       {mostraValor && <> · {mudou}</>}
                                     </span>
-                                    <span className={cn("text-[15px] leading-snug text-muted-foreground", semSuporte && "text-warn")}>
+                                    <span className={cn("text-[0.9375rem] leading-snug text-muted-foreground", semSuporte && "text-warn")}>
                                       {l.on ? l.reason : semSuporte ? "Desligado. A parte que fica no ar pode cair." : "Fica como estava no arquivo."}
                                     </span>
                                     {l.msg && <span className="text-sm text-warn">{l.msg}</span>}
@@ -1120,7 +1126,6 @@ export default function App() {
                 </div>
                 </div>
               </div>
-            )}
           </main>
           </m.div>
           )}

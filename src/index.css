@@ -87,7 +87,7 @@
   }
   body {
     @apply bg-background font-sans text-foreground antialiased;
-    font-size: 15px;
+    font-size: 0.9375rem;
     line-height: 1.6;
     touch-action: manipulation;
   }
@@ -212,5 +212,13 @@
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+  }
+}
+
+/* Ferramenta no computador: a base de tudo (rem) acompanha a largura e a altura da janela, para não
+   sobrar vazio em monitor grande. No MacBook fica perto do tamanho normal. */
+@media (min-width: 1024px) {
+  html.escala {
+    font-size: clamp(100%, min(1.35vw, 2.15vh), 1.75rem);
   }
 }
