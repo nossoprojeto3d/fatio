@@ -1,6 +1,6 @@
 // Modo automático: escolhe os ajustes pela forma da peça e pelo uso, sem IA e sem servidor.
 // Toda sugestão passa pelo mesmo filtro da resposta da IA (evaluateChanges): os limites são os do projeto.
-import { evaluateChanges } from './threemf.js';
+import { detect, evaluateChanges, otherNozzle } from './threemf.js';
 
 /** Usos da tela, com o nome que vai no resumo para a IA. */
 const USES = [
@@ -99,7 +99,15 @@ function autoAdjust(p, use, pieces, printer) {
     .filter(r => r.status === 'change' && !(p.objects.length && r.conflicts.length === p.objects.length));
   // Ao trocar a impressora, o Bambu Studio pergunta o que fazer com os valores alterados: descartar perderia os ajustes.
   const made = model(c.printer_model || c.printer_settings_id);
-  const swap = printer && made && model(printer) !== made ? 'Este arquivo foi feito para a ' + made + '. No Bambu Studio, troque a impressora para a ' + model(printer) + ' antes de fatiar' + (items.length ? ' e escolha "Usar valor modificado" para manter os ajustes.' : '.') : '';
+  const newPrinter = printer && made && model(printer) !== made ? model(printer) : '', newNozzle = otherNozzle(p) ? p.nozzle : '';
+  const mm = v => String(+Number(v).toFixed(2)).replace('.', ',');
+  const swap = newPrinter || newNozzle
+    ? 'Este arquivo foi feito para ' + [newPrinter && 'a ' + made, newNozzle && 'bico ' + mm(detect(p).nozzle)].filter(Boolean).join(' com ')
+      + '. No Bambu Studio, troque ' + [newPrinter && 'a impressora para a ' + newPrinter, newNozzle && 'o bico para ' + mm(newNozzle)].filter(Boolean).join(' e ')
+      + ' antes de fatiar' + (items.length ? ' e escolha "Usar valor modificado" para manter os ajustes.' : '.')
+      // 20% a 70% do bico: é a faixa dos perfis de máquina da Bambu, do 0.2 ao 0.8.
+      + (newNozzle ? ' Depois, confira se a altura de camada ficou entre ' + mm(newNozzle * 0.2) + ' e ' + mm(newNozzle * 0.7) + ' mm.' : '')
+    : '';
   return { items, warnings, swap };
 }
 

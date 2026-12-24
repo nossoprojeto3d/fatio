@@ -46,6 +46,7 @@ const INSTAGRAM = "https://instagram.com/nossoprojeto3d"
 
 const BRANDS = ["Multifila", "Voolt3D", "Bambu Lab", "3D Lab", "Polymaker", "eSun", "Sunlu", "Creality", "Elegoo", "Overture", "Hatchbox", "Prusament", "Anycubic", "Outros"]
 const IMPRESSORAS = ["A1", "A1 mini", "A2L", "P1P", "P1S", "P2S", "X1 Carbon", "X1E", "X2D", "H2S", "H2D", "H2D Pro", "H2C"].map((n) => "Bambu Lab " + n)
+const BICOS = ["0.2", "0.4", "0.6", "0.8"]
 const PREFS_KEY = "ajuste3mf.prefs"
 const IAS = [
   { nome: "Claude", logo: "ia/claude.svg", href: "https://claude.ai/new", destino: "claude.ai" },
@@ -95,6 +96,12 @@ function lerMarca() {
 function lerImpressora() {
   const nome = String(lerPrefs().minhaImpressora ?? "")
   return IMPRESSORAS.includes(nome) ? nome : ""
+}
+
+/** O bico que a pessoa escolheu aqui. Vazio: vale o do arquivo. */
+function lerBico() {
+  const bico = String(lerPrefs().meuBico ?? "")
+  return BICOS.includes(bico) ? bico : ""
 }
 
 /** Mede as peças fora da tela principal, para não travar. Avisa até duas vezes: as medidas e, depois, a posição melhor.
@@ -320,7 +327,8 @@ function HeroTitle() {
 }
 
 export default function App() {
-  const [project, setProject] = useState<Project | null>(null)
+  const [arquivo, setProject] = useState<Project | null>(null)
+  const [meuBico, setMeuBico] = useState(lerBico)
   const [fileName, setFileName] = useState("")
   const [isExample, setIsExample] = useState(false)
   const [fileError, setFileError] = useState("")
@@ -386,6 +394,12 @@ export default function App() {
     limparIa()
   }
 
+  function escolherBico(v: string) {
+    setMeuBico(v)
+    guardarPref({ meuBico: v })
+    limparIa()
+  }
+
   // Arrastar um .3mf para qualquer lugar da página abre o arquivo.
   const onFileRef = useRef<(f?: File) => Promise<void>>(async () => {})
   onFileRef.current = onFile
@@ -425,6 +439,8 @@ export default function App() {
     }
   }, [])
 
+  // O exemplo é sempre do bico dele
+  const project = useMemo(() => arquivo && { ...arquivo, nozzle: isExample ? "" : meuBico }, [arquivo, isExample, meuBico])
   const lido = useMemo(() => (project ? detect(project) : null), [project])
   // O exemplo é sempre da impressora dele: não faz sentido avisar para trocar.
   const impressora = (!isExample && minha) || lido?.printer || ""
@@ -442,7 +458,7 @@ export default function App() {
     () => (ia && project ? buildSummary(project, { printer: impressora, brand: marca, use: usoDito || usoAtual.summary }, fileName, { pieces: pecas, applied: [], warnings: [], rules: RULES }) : ""),
     [ia, project, impressora, marca, usoAtual, usoDito, fileName, pecas]
   )
-  const imagens = useMemo(() => project?.thumbs.map((b) => URL.createObjectURL(b)) ?? [], [project])
+  const imagens = useMemo(() => arquivo?.thumbs.map((b) => URL.createObjectURL(b)) ?? [], [arquivo])
   useEffect(() => () => imagens.forEach((u) => URL.revokeObjectURL(u)), [imagens])
 
   const marcadas = linhas?.filter((l) => l.on) ?? []
@@ -680,7 +696,7 @@ export default function App() {
         ? "Baixado: abra no Bambu Studio e clique em fatiar"
         : `Passo ${passo} de 4`
 
-  const detalhes = [lido?.printer, lido?.nozzle && "bico " + lido.nozzle.replace(".", ","), [...new Set(lido?.types)].join(" e ")].filter(Boolean).join(" · ")
+  const detalhes = [...new Set(lido?.types)].join(" e ")
   const etapas = ["Sua peça", "Sua IA", "Resposta", "Conferir"]
 
   const panel = {
@@ -918,7 +934,7 @@ export default function App() {
                 >
                   {!project || !ia ? (
                     <m.section key="peca" aria-labelledby="s1" {...panel} className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-                      <div className={cn("grid flex-1 auto-rows-max content-start gap-4 px-4 pt-1 pb-4 sm:px-6 lg:gap-6 lg:overflow-y-auto lg:py-6 lg:[align-content:safe_center]", COLUNA)}>
+                      <div className={cn("grid flex-1 auto-rows-max content-start gap-4 px-4 pt-1 pb-4 sm:px-6 lg:gap-5 lg:overflow-y-auto lg:py-5 lg:[align-content:safe_center]", COLUNA)}>
                         <h2 id="s1" ref={headingRef} tabIndex={-1} className={cn(TITULO, "max-lg:sr-only")}>Conte sobre a peça</h2>
                         {project && <div className="flex items-center gap-2 lg:hidden">
                           <span className="grid min-w-0 flex-1">
@@ -928,8 +944,9 @@ export default function App() {
                           <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>Trocar</Button>
                         </div>}
                         {/* No celular a marca vai para o fim: "Para que serve" muda mais o resultado e não pode ficar escondida */}
-                        <div className="grid gap-4 max-sm:contents sm:grid-cols-2 sm:gap-x-2">
+                        <div className={cn("grid gap-4 max-sm:contents sm:gap-x-2", isExample ? "sm:grid-cols-2" : "sm:grid-cols-[1.4fr_8rem_1.2fr] lg:grid-cols-[1fr_8rem]")}>
                           {!isExample && (
+                            <div className="grid gap-x-2 gap-y-4 min-[390px]:grid-cols-[1fr_7rem] sm:contents">
                             <Field className="gap-2">
                               <Label htmlFor="fPrinter" className="text-base font-medium">Sua impressora</Label>
                               <NativeSelect id="fPrinter" value={impressora} onChange={(e) => escolherImpressora(e.target.value)} className={CAMPO}>
@@ -938,8 +955,17 @@ export default function App() {
                                 ))}
                               </NativeSelect>
                             </Field>
+                            <Field className="gap-2">
+                              <Label htmlFor="fBico" className="text-base font-medium">Bico</Label>
+                              <NativeSelect id="fBico" value={meuBico || lido?.nozzle || ""} onChange={(e) => escolherBico(e.target.value)} className={CAMPO}>
+                                {[...new Set([...(lido?.nozzle ? [] : [""]), ...BICOS, ...(lido?.nozzle ? [lido.nozzle] : [])])].sort().map((n) => (
+                                  <option key={n} value={n}>{n ? n.replace(".", ",") + " mm" : project ? "Qual?" : "Auto"}</option>
+                                ))}
+                              </NativeSelect>
+                            </Field>
+                            </div>
                           )}
-                          <Field className="gap-2 max-sm:order-last">
+                          <Field className="gap-2 max-sm:order-last lg:col-span-full">
                             <Label htmlFor="fBrand" className="text-base font-medium">Marca do filamento</Label>
                             <NativeSelect id="fBrand" value={marca} onChange={(e) => escolherMarca(e.target.value)} className={CAMPO}>
                               {BRANDS.map((b) => (

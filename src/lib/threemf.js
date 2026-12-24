@@ -334,12 +334,20 @@ function detect(p) {
   };
 }
 
+/* ---------- Bico da pessoa ---------- */
+/** Nos perfis da Bambu estas chaves mudam com o bico. Com um bico diferente do arquivo, o número certo é o do perfil novo, que não temos aqui. */
+const NOZZLE_KEYS = /^(layer_height|initial_layer_print_height|wall_loops|top_shell_layers|bottom_shell_layers|elefant_foot_compensation|support_top_z_distance|filament_max_volumetric_speed|default_acceleration|\w+_speed)$/;
+const FAN_KEYS = /^(fan_|overhang_fan_)/;
+/** p.nozzle é o bico escolhido pela pessoa; vazio ou igual ao do arquivo, nada muda. */
+const otherNozzle = p => !!p.nozzle && !!detect(p).nozzle && p.nozzle !== detect(p).nozzle;
+const byNozzle = (p, key) => otherNozzle(p) && NOZZLE_KEYS.test(key) && !FAN_KEYS.test(key);
+
 /* ---------- Resumo para a IA ---------- */
 const ASK = 'Preciso ajustar as configurações de um projeto do Bambu Studio antes de fatiar.';
 /** O que o app aceita em cada chave deste projeto, para a IA não sugerir algo que seria recusado. */
 function allowed(p, k) {
   const spec = S[k], v = asList(p.cfg[k]);
-  if (p.fixedLayers && /^(initial_)?layer_(print_)?height$/.test(k)) return 'não mudar';
+  if (byNozzle(p, k) || p.fixedLayers && /^(layer_height|initial_layer_print_height)$/.test(k)) return 'não mudar';
   if (spec.type === 'bool') return '0 ou 1';
   if (spec.type === 'enum') return 'opções: ' + spec.list.join(', ');
   const each = v.map((_, i) => {
@@ -353,8 +361,9 @@ function buildSummary(p, f, fileName, found) {
   L.push(ASK);
   L.push('');
   // Vale a impressora do arquivo, a não ser que a pessoa tenha escolhido outra na tela.
-  L.push('Impressora: ' + (f.printer || d.printer || 'não informada') + ' | bico ' + (d.nozzle || '?') + ' mm');
+  L.push('Impressora: ' + (f.printer || d.printer || 'não informada') + ' | bico ' + (p.nozzle || d.nozzle || '?') + ' mm');
   if (f.printer && d.printer && f.printer !== d.printer) L.push('Atenção: o arquivo foi feito para ' + d.printer + ' e a pessoa vai trocar a impressora no Bambu Studio. Sugira valores que sirvam na ' + f.printer + '.');
+  if (otherNozzle(p)) L.push('Atenção: o arquivo foi feito para bico ' + d.nozzle + ' mm e a pessoa usa bico ' + p.nozzle + ' mm. Alturas de camada, paredes, camadas do topo e da base, velocidades e vazão virão do perfil do bico novo no Bambu Studio: não mude essas chaves.');
   L.push('Marca do filamento: ' + (f.brand === 'Outros' ? 'não listada (use um perfil genérico e conservador)' : f.brand));
   L.push('Uso da peça: ' + f.use);
   if (p.cfg.curr_bed_type) L.push('Mesa em uso: ' + p.cfg.curr_bed_type + ' (só a temperatura desta mesa vale)');
@@ -437,6 +446,7 @@ function evaluateChanges(p, data) {
     if (!spec) { r.msg = 'Chave fora da lista que o app altera com segurança.'; return r; }
     if (!(key in p.cfg)) { r.msg = 'Esta chave não existe neste projeto.'; return r; }
     if (p.fixedLayers && (key === 'layer_height' || key === 'initial_layer_print_height')) { r.msg = 'O projeto tem altura própria, pausa ou troca de cor presa à camada atual: mudar aqui tiraria do lugar.'; return r; }
+    if (byNozzle(p, key)) { r.msg = 'Depende do bico: vale o padrão do Bambu Studio para o seu.'; return r; }
     const raw = it.valor ?? it.value;
     if (raw === undefined || raw === null) { r.msg = 'Item sem valor.'; return r; }
     try { r.after = coerce(spec, raw, p.cfg); } catch (e) { r.msg = e.message; return r; }
@@ -538,4 +548,4 @@ async function makeExample() {
   return await new Blob(writeZip(items)).arrayBuffer();
 }
 
-export { openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };
+export { otherNozzle, openZip, readEntry, openProject, detect, buildSummary, extractJson, evaluateChanges, applyChanges, buildModified, makeExample, fmtVal, GROUPS };

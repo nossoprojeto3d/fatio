@@ -20,6 +20,8 @@ export type Project = {
   plates: number
   sliced: boolean
   fixedLayers: boolean
+  /** Bico escolhido pela pessoa ("0.6"). Vazio: o do arquivo. */
+  nozzle?: string
   /** A capa do projeto (peça montada) ou uma imagem por placa. */
   thumbs: Blob[]
 }

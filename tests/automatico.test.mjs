@@ -187,6 +187,26 @@ test("arquivo de outra impressora: avisa como trocar sem perder os ajustes", asy
   assert.match(s, /feito para Bambu Lab A1/)
 })
 
+test("bico diferente do arquivo: o que depende do bico não entra, e o aviso diz a faixa de camada", async () => {
+  const { p, pecas } = await exemplo()
+  const doBico = ["layer_height", "initial_layer_print_height", "wall_loops", "top_shell_layers", "outer_wall_speed", "initial_layer_speed", "filament_max_volumetric_speed"]
+  const pedir = (q) => evaluateChanges(q, [["layer_height", 0.16], ["wall_loops", 6], ["outer_wall_speed", 100], ["nozzle_temperature", 225], ["sparse_infill_density", "30%"]].map(([chave, valor]) => ({ chave, valor, motivo: "x" }))).map((r) => r.status)
+  for (const uso of ["decorar", "dia", "forca", "vender"]) {
+    const { items, swap } = autoAdjust({ ...p, nozzle: "0.6" }, uso, pecas, "Bambu Lab A1")
+    assert.deepEqual(items.filter((i) => doBico.includes(i.key)), [], uso)
+    assert.match(swap, /feito para bico 0,4\. No Bambu Studio, troque o bico para 0,6 .* entre 0,12 e 0,42 mm\./)
+    // Vazio ou igual ao do arquivo: tudo como antes
+    for (const nozzle of ["", "0.4"]) assert.deepEqual(autoAdjust({ ...p, nozzle }, uso, pecas), autoAdjust(p, uso, pecas))
+  }
+  assert.deepEqual(pedir({ ...p, nozzle: "0.2" }), ["bad", "bad", "bad", "change", "change"])
+  assert.deepEqual(pedir({ ...p, nozzle: "0.4" }), ["change", "change", "change", "change", "change"])
+  assert.match(autoAdjust({ ...p, nozzle: "0.2" }, "forca", pecas, "Bambu Lab P1S").swap, /para a Bambu Lab A1 com bico 0,4\. .*a impressora para a Bambu Lab P1S e o bico para 0,2 .* entre 0,04 e 0,14 mm/)
+  const s = buildSummary({ ...p, nozzle: "0.6" }, { brand: "x", use: "x" }, "a.3mf")
+  assert.match(s, /bico 0\.6 mm\nAtenção: o arquivo foi feito para bico 0\.4 mm/)
+  assert.match(s, /\nlayer_height = .* \| não mudar\n/)
+  assert.doesNotMatch(s, /\nfan_max_speed = .* \| não mudar\n/)
+})
+
 test("uso escrito pela pessoa: regras do dia a dia, e o texto vai para a IA", async () => {
   const { p, pecas } = await exemplo()
   const chaves = (uso) => autoAdjust(p, uso, pecas).items.map((i) => [i.key, i.after])
