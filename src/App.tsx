@@ -717,7 +717,7 @@ export default function App() {
         ? "Baixado: abra no Bambu Studio e clique em fatiar"
         : `Passo ${passo} de 4`
 
-  const etapas = ["Sua peça", "Sua IA", "Resposta", "Conferir"]
+  const etapas = ["Sua peça", "Pedir à IA", "Colar resposta", "Baixar"]
 
   const panel = {
     initial: reduce ? { opacity: 0 } : { opacity: 0, y: 18, filter: "blur(6px)" },
@@ -1015,9 +1015,9 @@ export default function App() {
                         </div>}
                         <fieldset>
                           <legend className="mb-2 text-base font-medium">Para que serve a peça?</legend>
-                          <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+                          <div className="grid auto-rows-fr grid-cols-2 gap-2 lg:grid-cols-3">
                             {USES.map((u) => (
-                              <label key={u.id} className={cn(OPCAO, "max-lg:last:col-span-full lg:col-span-2 lg:nth-[n+4]:col-span-3")}>
+                              <label key={u.id} className={OPCAO}>
                                 <input type="radio" id={`uso-${u.id}`} name="uso" value={u.id} aria-label={u.label} checked={uso === u.id} onChange={() => escolherUso(u.id)} className="sr-only" />
                                 {u.id === "outro" && uso === "outro" ? (
                                   // O próprio botão vira o campo de escrever

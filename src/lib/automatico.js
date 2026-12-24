@@ -5,9 +5,10 @@ import { detect, evaluateChanges, otherMaterial, otherNozzle, PLATES } from './t
 /** Usos da tela, com o nome que vai no resumo para a IA. */
 const USES = [
   { id: 'decorar', label: 'Decorar', summary: 'Decorativa ou visual' },
+  { id: 'chaveiro', label: 'Chaveiro', summary: 'Chaveiro: peça pequena, que balança, bate e é puxada pela argola' },
   { id: 'dia', label: 'Usar no dia a dia', summary: 'Funcional, uso leve' },
   { id: 'forca', label: 'Aguentar força', summary: 'Funcional, com esforço mecânico' },
-  { id: 'vender', label: 'Vender', summary: 'Para vender, acabamento caprichado' },
+  { id: 'calor', label: 'Ficar no sol ou calor', summary: 'Vai ficar no sol ou no calor: o material precisa aguentar sem entortar' },
   { id: 'outro', label: 'Outro', summary: '' }, // a pessoa escreve; o texto dela vai no pedido
 ];
 
@@ -16,11 +17,12 @@ const RULES = [
   'Suporte: liga quando a peça tem parte no ar passando de 30° sem apoio.',
   'Borda na base: 5 mm, por fora, quando a peça é alta e apoia pouco.',
   'Primeira camada: no máximo 30 mm/s quando a base é pequena (menos de 5 cm²).',
-  'Altura de camada: 40% do bico em peça com curvas, para decorar ou vender.',
-  'Paredes, no mínimo: 2 para decorar, 3 para o dia a dia ou vender, 4 para aguentar força.',
+  'Altura de camada: 40% do bico em peça com curvas, para decorar ou chaveiro.',
+  'Paredes, no mínimo: 2 para decorar, 3 para o dia a dia, sol ou calor, 4 para chaveiro (a argola quebra primeiro) ou aguentar força.',
+  'Sol ou calor: avisa quando o material é PLA, que entorta. Não troca o material sozinho.',
   'Uso escrito pela pessoa: segue as regras do dia a dia. Leia o texto dela e corrija o que não combinar.',
-  'Preenchimento: 15% para decorar, pelo menos 15% no dia a dia e 25% para força; padrão gyroid no dia a dia e na força.',
-  'Topo: pelo menos 0,8 mm de espessura. Topo liso (ironing) só em peça de PLA para vender com topo plano grande.',
+  'Preenchimento: 15% para decorar, pelo menos 15% no dia a dia, em chaveiro e no sol ou calor, e 25% para força; padrão gyroid em todos, menos para decorar.',
+  'Topo: pelo menos 0,8 mm de espessura. Topo liso (ironing) só em peça de PLA para decorar com topo plano grande.',
   'Temperatura do bico: volta para a faixa do filamento quando está fora.',
   'Ele só melhora: não diminui parede nem desliga suporte. Não vira a peça, só avisa.',
 ];
@@ -35,7 +37,7 @@ function autoAdjust(p, use, pieces, printer) {
   if (use === 'outro') use = 'dia'; // o Fatiô não interpreta o texto: fica no meio-termo firme, e a IA lê o resto
   const c = p.cfg, out = [], warnings = [];
   const add = (chave, valor, titulo, motivo) => { if (chave in c) out.push({ chave, valor, titulo, motivo }); };
-  const nozzle = num(c.nozzle_diameter) || 0.4, looks = use === 'decorar' || use === 'vender';
+  const nozzle = num(c.nozzle_diameter) || 0.4, looks = use === 'decorar' || use === 'chaveiro';
   const madeWith = [...new Set(list(c.filament_type).map(String))], newMaterial = otherMaterial(p) ? p.material : '';
   const types = newMaterial ? [newMaterial] : madeWith;
   const own = (piece, key) => p.objects.some(o => o.id === piece.id && o.overrides.includes(key));
@@ -65,19 +67,19 @@ function autoAdjust(p, use, pieces, printer) {
     // 40% do bico é a camada "fina" padrão da Bambu (0,16 no bico 0.4). Só ajuda em superfície curva.
     const fine = +(nozzle * 0.4).toFixed(2);
     if (looks && pieces.some(x => x.curvo > 0.15) && num(c.layer_height) > fine) add('layer_height', fine, 'Camadas mais finas', 'A peça tem curvas. Assim os degraus aparecem menos, mas demora mais.');
-    if (use === 'vender' && types.length === 1 && types[0] === 'PLA' && pieces.some(x => x.topoPlano > 500) && c.ironing_type === 'no ironing')
+    if (use === 'decorar' && types.length === 1 && types[0] === 'PLA' && pieces.some(x => x.topoPlano > 500) && c.ironing_type === 'no ironing')
       add('ironing_type', 'topmost', 'Topo alisado', 'O bico passa de novo no topo plano e tira os riscos. Demora mais.');
   } else {
     warnings.push('Não conseguimos medir o formato da peça. Confira no Bambu Studio se ela precisa de suporte.');
   }
 
-  const walls = { decorar: 2, dia: 3, forca: 4, vender: 3 }[use];
-  if (num(c.wall_loops) < walls) add('wall_loops', walls, 'Paredes mais grossas', use === 'forca' ? 'É a parede que mais segura a força.' : 'Deixa a peça mais firme e esconde o preenchimento.');
+  const walls = { decorar: 2, chaveiro: 4, dia: 3, forca: 4, calor: 3 }[use];
+  if (num(c.wall_loops) < walls) add('wall_loops', walls, 'Paredes mais grossas', use === 'forca' ? 'É a parede que mais segura a força.' : use === 'chaveiro' ? 'A argola é o primeiro lugar que quebra. Com mais parede, ela aguenta.' : 'Deixa a peça mais firme e esconde o preenchimento.');
   const fill = num(c.sparse_infill_density);
   if (use === 'forca' && fill < 25) add('sparse_infill_density', 25, 'Mais preenchimento', 'Ajuda a peça a não amassar.');
-  else if (use === 'dia' && fill < 15) add('sparse_infill_density', 15, 'Mais preenchimento', 'Deixa a peça mais firme no uso.');
+  else if (use !== 'decorar' && fill < 15) add('sparse_infill_density', 15, 'Mais preenchimento', 'Deixa a peça mais firme no uso.');
   else if (use === 'decorar' && fill > 15 && fill <= 50) add('sparse_infill_density', 15, 'Menos preenchimento', 'É decoração. Gasta menos filamento e termina antes.');
-  if ((use === 'forca' || use === 'dia') && ['grid', 'line', 'lightning'].includes(c.sparse_infill_pattern)) add('sparse_infill_pattern', 'gyroid', 'Preenchimento em ondas', 'Segura a força em todas as direções.');
+  if (use !== 'decorar' && ['grid', 'line', 'lightning'].includes(c.sparse_infill_pattern)) add('sparse_infill_pattern', 'gyroid', 'Preenchimento em ondas', 'Segura a força em todas as direções.');
   // Topo com menos de 0,8 mm afunda entre as linhas do preenchimento.
   const top = Math.ceil(0.8 / (Number((out.find(x => x.chave === 'layer_height') || {}).valor) || num(c.layer_height) || 0.2) - 1e-6);
   if (fill > 0 && num(c.top_shell_layers) > 0 && num(c.top_shell_layers) < top) add('top_shell_layers', top, 'Topo mais fechado', 'Evita buracos e ondas na parte de cima.');
@@ -93,6 +95,7 @@ function autoAdjust(p, use, pieces, printer) {
     const good = Object.keys(PLATES).filter(n => list(c[PLATES[n].key]).length && !cold(PLATES[n]) && !(p.noPlates || []).includes(n)).map(n => PLATES[n].nome);
     warnings.push('A placa ' + plate.nome + ' não é indicada para ' + (types.join(' e ') || 'este filamento') + ', e o Bambu Studio pode não deixar fatiar.' + (good.length ? ' Use uma destas: ' + good.join(', ') + '.' : ''));
   }
+  if (use === 'calor' && types.some(t => /^PLA/.test(t))) warnings.push('PLA entorta no sol e no calor, como dentro do carro. Prefira PETG ou, em impressora fechada, ASA.');
   if (types.some(t => /^(ABS|ASA|PC|PA)\b/.test(t)) && /\b(A1|A1 mini|P1P|A2L)$/.test(model(printer || c.printer_model))) warnings.push(types.join(' e ') + ' costuma empenar em impressora aberta. O ideal é uma impressora fechada.');
   if (p.fixedLayers && looks) warnings.push('O projeto tem altura de camada própria, pausa ou troca de cor por altura. Por isso não mexemos nas camadas.');
 

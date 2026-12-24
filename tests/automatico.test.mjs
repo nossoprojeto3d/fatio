@@ -87,7 +87,7 @@ test("o exemplo sai ajustado e o suporte é ligado", async () => {
 
 test("quem já ajustou bem não recebe mudança, e nada é piorado", async () => {
   const { p, pecas } = await exemplo({ enable_support: "1", wall_loops: "6", sparse_infill_density: "60%", sparse_infill_pattern: "cubic", layer_height: "0.12", top_shell_layers: "8", initial_layer_speed: "20", ironing_type: "top" })
-  for (const uso of ["decorar", "dia", "forca", "vender"]) assert.deepEqual(valores(autoAdjust(p, uso, pecas)), {}, uso)
+  for (const uso of ["decorar", "chaveiro", "dia", "forca", "calor"]) assert.deepEqual(valores(autoAdjust(p, uso, pecas)), {}, uso)
 })
 
 test("sem medir a peça, avisa e não mexe no suporte", async () => {
@@ -147,7 +147,7 @@ test("o resumo para a IA leva o que o Fatiô mediu, fez e avisou, as regras dele
   assert.match(s, /altura 80\.0 mm; apoio na mesa 2\.5 cm²; área no ar sem apoio 3\.2 cm²; .*curva 40%/)
   assert.match(s, /- enable_support: .+ -> .+ \(Tem parte/)
   assert.match(s, /enable_support = 1/)
-  assert.match(s, /4 para aguentar força/)
+  assert.match(s, /4 para chaveiro .*ou aguentar força/)
   assert.match(s, /^layer_height = 0\.2 \| 0\.08 a 0\.28$/m)
   assert.match(s, /^nozzle_temperature = .* \| 190 a 240$/m)
   assert.match(s, /^brim_type = .* \| opções: auto_brim, /m)
@@ -202,7 +202,7 @@ test("bico diferente do arquivo: o que depende do bico não entra, e o aviso diz
   const { p, pecas } = await exemplo()
   const doBico = ["layer_height", "initial_layer_print_height", "wall_loops", "top_shell_layers", "outer_wall_speed", "initial_layer_speed", "filament_max_volumetric_speed"]
   const pedir = (q) => evaluateChanges(q, [["layer_height", 0.16], ["wall_loops", 6], ["outer_wall_speed", 100], ["nozzle_temperature", 225], ["sparse_infill_density", "30%"]].map(([chave, valor]) => ({ chave, valor, motivo: "x" }))).map((r) => r.status)
-  for (const uso of ["decorar", "dia", "forca", "vender"]) {
+  for (const uso of ["decorar", "chaveiro", "dia", "forca", "calor"]) {
     const { items, swap } = autoAdjust({ ...p, nozzle: "0.6" }, uso, pecas, "Bambu Lab A1")
     assert.deepEqual(items.filter((i) => doBico.includes(i.key)), [], uso)
     assert.match(swap, /feito para bico 0,4\. No Bambu Studio, troque o bico para 0,6 .* entre 0,12 e 0,42 mm\./)
@@ -224,7 +224,7 @@ test("material diferente do arquivo: temperatura, mesa, ventoinha e vazão não 
   assert.deepEqual(pedir({ ...p, material: "PETG" }), ["bad", "bad", "bad", "bad", "change"])
   for (const material of ["", "PLA"]) {
     assert.deepEqual(pedir({ ...p, material }), pedir(p))
-    assert.deepEqual(autoAdjust({ ...p, material }, "vender", pecas), autoAdjust(p, "vender", pecas))
+    assert.deepEqual(autoAdjust({ ...p, material }, "decorar", pecas), autoAdjust(p, "decorar", pecas))
   }
   // Temperatura do arquivo fora da faixa do PLA: com PETG, não é para corrigir
   const quente = { ...p, cfg: { ...p.cfg, nozzle_temperature: ["260", "260", "260", "260"] } }
@@ -375,4 +375,15 @@ test("placa da mesa: na dúvida não troca e avisa", async () => {
   assert.match(aviso, /Use uma destas: Texturizada\./)
   // Trocar a impressora lá pode mudar a placa.
   assert.match(autoAdjust(swapPlate({ ...o, cfg, plate: "Cool Plate" }, PERFIS), "dia", null, "Bambu Lab P1S").swap, /placa continua Fria/)
+})
+
+test("chaveiro reforça a argola, e sol ou calor avisa quando é PLA", async () => {
+  const p = await openProject(await makeExample())
+  const pl = (uso, q = p) => autoAdjust(q, uso, null)
+  // A peça do exemplo tem parede própria; aqui vale a do projeto
+  assert.equal(pl("chaveiro", { ...p, objects: [] }).items.find((x) => x.key === "wall_loops").after, "4")
+  assert.match(pl("calor").warnings.join(), /PLA entorta no sol/)
+  assert.doesNotMatch(pl("dia").warnings.join(), /entorta no sol/)
+  assert.doesNotMatch(pl("calor", { ...p, cfg: { ...p.cfg, filament_type: ["PETG", "PETG", "PETG", "PETG"] } }).warnings.join(), /entorta no sol/)
+  assert.doesNotMatch(pl("calor", { ...p, material: "PETG" }).warnings.join(), /entorta no sol/)
 })
