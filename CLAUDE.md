@@ -66,7 +66,8 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
   - A faixa de 20% a 70% do bico é a dos perfis de máquina da Bambu, conferida em 12 impressoras no Bambu Studio instalado.
   - Embaixo do nome do arquivo não aparece nada: impressora, bico e material estão nos campos.
 - **"Sua impressora"** (campo fixo, escolhido pelo Junior em 23/12/2026): depois que a pessoa escolhe, fica guardada em `minhaImpressora` dentro de `ajuste3mf.prefs`. O `printer` antigo das preferências não vale: era gravado sem ninguém escolher, e a IA recebia a impressora errada. Descartadas: tocar no nome (quem não sabe não descobre) e perguntar antes do primeiro arquivo.
-  - Se for diferente da do arquivo, só avisa, não converte: o 3MF traz os comandos da máquina. No Conferir, o aviso vem no lugar de "clique em fatiar".
+  - Se for diferente da do arquivo, só avisa, não converte: o 3MF traz os comandos da máquina. No Conferir, o aviso vem no lugar de "clique em fatiar". **Nem impressora nem bico são trocados no arquivo** (Junior, 24/12/2026: "se tiver chance de acontecer alguma falha, a gente não troca"): a escolha vai para a IA, em `buildSummary`. Não proponha de novo sem um jeito de testar em impressora real.
+  - A mesa respeita a menor entre a impressora do arquivo e a escolhida (`p.printer`): arquivo da A1 aberto por quem tem A1 mini fica em 80 °C.
   - Ao trocar a impressora, o Bambu Studio abre uma janela e "Descartar valor modificado" apaga os ajustes; por isso o aviso manda escolher "Usar valor modificado" (visto no código dele, `Tab.cpp` e `UnsavedChangesDialog.cpp`, e na tradução da versão 2.9; falta ver na tela).
   - O nome aparece sempre completo, com a marca ("Bambu Lab A1"): o Junior quer abrir para outras marcas depois de fechar esta fase (23/12/2026).
   - Impressora nova da Bambu: acrescente em `IMPRESSORAS` no `App.tsx`, com o nome de `printer_model`.

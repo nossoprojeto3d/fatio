@@ -175,7 +175,7 @@ function filamentAt(cfg, i, len) {
   const self = asList(cfg.filament_self_index);
   return self.length === len ? Number(self[i]) - 1 : i;
 }
-function limitsFor(cfg, spec, i, len) {
+function limitsFor({ cfg, printer }, spec, i, len) {
   const { key } = spec, cur = Number(asList(cfg[key])[i]);
   if (/^nozzle_temperature/.test(key)) {
     const f = filamentAt(cfg, i, len);
@@ -187,7 +187,9 @@ function limitsFor(cfg, spec, i, len) {
   if (/_plate_temp/.test(key)) {
     // Zero quer dizer que o fabricante não indica esta mesa para o filamento.
     if (!cur) throw new Error('Esta mesa não é indicada para o filamento do projeto');
-    const top = /A1 mini/i.test(String(cfg.printer_model || cfg.printer_settings_id || '')) ? 80 : 100;
+    // Vale a menor entre a impressora do arquivo e a que a pessoa escolheu.
+    const top = /A1 mini/i.test([cfg.printer_model || cfg.printer_settings_id, printer].join()) ? 80 : 100;
+    if (cur - 15 > top) throw new Error('A mesa da sua impressora não chega a essa temperatura');
     return { min: Math.max(0, cur - 15), max: Math.min(top, cur + 15) };
   }
   if (key === 'layer_height' || key === 'initial_layer_print_height') {
@@ -234,10 +236,11 @@ function unwrap(raw) {
   return raw;
 }
 const materials = cfg => [...new Set(asList(cfg.filament_type).map(String))];
-function coerce(spec, raw, cfg) {
+function coerce(spec, raw, p) {
+  const { cfg } = p;
   raw = unwrap(raw);
   const before = cfg[spec.key], len = Array.isArray(before) ? before.length : 1;
-  const one = (v, i) => coerceOne(spec, v, asList(before)[i], () => limitsFor(cfg, spec, i, len));
+  const one = (v, i) => coerceOne(spec, v, asList(before)[i], () => limitsFor(p, spec, i, len));
   if (Array.isArray(before)) {
     const perFilament = FILAMENT_KEYS.has(spec.key), nFil = asList(cfg.filament_type).length;
     if (!Array.isArray(raw)) {
@@ -383,7 +386,7 @@ function allowed(p, k) {
   if (spec.type === 'bool') return '0 ou 1';
   if (spec.type === 'enum') return 'opções: ' + spec.list.join(', ');
   const each = v.map((_, i) => {
-    try { const { min, max } = limitsFor(p.cfg, spec, i, v.length); return min + ' a ' + max; } catch (_) { return 'não mudar'; }
+    try { const { min, max } = limitsFor(p, spec, i, v.length); return min + ' a ' + max; } catch (_) { return 'não mudar'; }
   });
   return each.every(x => x === each[0]) ? each[0] : each.join('; ');
 }
@@ -394,8 +397,9 @@ function buildSummary(p, f, fileName, found) {
   L.push('');
   // Vale a impressora do arquivo, a não ser que a pessoa tenha escolhido outra na tela.
   L.push('Impressora: ' + (f.printer || d.printer || 'não informada') + ' | bico ' + (p.nozzle || d.nozzle || '?') + ' mm');
-  if (f.printer && d.printer && f.printer !== d.printer) L.push('Atenção: o arquivo foi feito para ' + d.printer + ' e a pessoa vai trocar a impressora no Bambu Studio. Sugira valores que sirvam na ' + f.printer + '.');
-  if (otherNozzle(p)) L.push('Atenção: o arquivo foi feito para bico ' + d.nozzle + ' mm e a pessoa usa bico ' + p.nozzle + ' mm. Alturas de camada, paredes, camadas do topo e da base, velocidades e vazão virão do perfil do bico novo no Bambu Studio: não mude essas chaves.');
+  L.push('Pense nesta máquina: tamanho da mesa, se é aberta ou fechada, temperatura máxima do bico e da mesa, e o que este bico aguenta de detalhe e de vazão. Se a peça ou o filamento não combinar com ela, diga no "motivo" do ajuste mais próximo.');
+  if (f.printer && d.printer && f.printer !== d.printer) L.push('Atenção: o arquivo foi feito para ' + d.printer + ' e o app não troca a impressora: a pessoa troca no Bambu Studio e mantém os ajustes daqui. Os valores abaixo ainda são da ' + d.printer + '. Sugira só o que for bom e seguro na ' + f.printer + ', e não mude o que já serve nela.');
+  if (otherNozzle(p)) L.push('Atenção: o arquivo foi feito para bico ' + d.nozzle + ' mm e a pessoa usa bico ' + p.nozzle + ' mm. O app não troca o bico: a pessoa troca no Bambu Studio. Alturas de camada, paredes, camadas do topo e da base, velocidades e vazão virão do perfil do bico novo: não mude essas chaves. Escolha o resto (temperatura, preenchimento, suporte, costura, ventoinha) pensando no bico ' + p.nozzle + ' mm.');
   if (otherMaterial(p)) L.push('Atenção: o arquivo foi feito com ' + materials(p.cfg).join(' e ') + ' e a pessoa vai imprimir tudo em ' + p.material + '. Temperaturas, ventoinha e vazão virão do perfil do filamento novo no Bambu Studio: não mude essas chaves. Sugira o resto pensando em ' + p.material + '.');
   if (p.swapped) L.push('Atenção: o arquivo foi feito com ' + p.swapped + ' e o app já trocou para ' + p.material + ', com o perfil genérico oficial da Bambu. As temperaturas, a ventoinha e a vazão abaixo já são de ' + p.material + ': ajuste para a marca, se ela recomendar outro valor.');
   L.push('Marca do filamento: ' + (f.brand === 'Outros' ? 'não listada (use um perfil genérico e conservador)' : f.brand));
@@ -484,7 +488,7 @@ function evaluateChanges(p, data) {
     if (byNozzle(p, key)) { r.msg = 'Depende do bico: vale o padrão do Bambu Studio para o seu.'; return r; }
     const raw = it.valor ?? it.value;
     if (raw === undefined || raw === null) { r.msg = 'A IA não disse o valor.'; return r; }
-    try { r.after = coerce(spec, raw, p.cfg); } catch (e) { r.msg = e.message; return r; }
+    try { r.after = coerce(spec, raw, p); } catch (e) { r.msg = e.message; return r; }
     if (seen.has(key)) { r.msg = 'Veio repetida na resposta: vale a primeira.'; return r; }
     seen.add(key);
     const wasNum = x => typeof x === 'number';

@@ -456,7 +456,7 @@ export default function App() {
 
   // O exemplo é sempre do bico e do material dele
   const project = useMemo(
-    () => arquivo && swapFilament({ ...arquivo, nozzle: isExample ? "" : meuBico, material: isExample ? "" : material }, perfis, minha),
+    () => arquivo && swapFilament({ ...arquivo, printer: isExample ? "" : minha, nozzle: isExample ? "" : meuBico, material: isExample ? "" : material }, perfis, minha),
     [arquivo, isExample, meuBico, material, perfis, minha]
   )
   const lido = useMemo(() => (project ? detect(project) : null), [project])

@@ -185,7 +185,17 @@ test("arquivo de outra impressora: avisa como trocar sem perder os ajustes", asy
   assert.doesNotMatch(texto("Bambu Lab P1S"), /empenar/)
   const s = buildSummary(p, { printer: "Bambu Lab P1S", brand: "x", use: "x", notes: "" }, "a.3mf")
   assert.match(s, /Impressora: Bambu Lab P1S/)
-  assert.match(s, /feito para Bambu Lab A1/)
+  assert.match(s, /feito para Bambu Lab A1.* e o app não troca a impressora/)
+})
+
+test("a mesa respeita a impressora escolhida, não só a do arquivo", async () => {
+  const { p } = await exemplo()
+  const pedir = (temp, printer, valor) => evaluateChanges({ ...p, printer, cfg: { ...p.cfg, textured_plate_temp: p.cfg.textured_plate_temp.map(() => temp) } }, [{ chave: "textured_plate_temp", valor, motivo: "x" }])[0].status
+  assert.equal(pedir("75", "Bambu Lab P1S", 85), "change")
+  assert.equal(pedir("75", "Bambu Lab A1 mini", 85), "bad")
+  assert.equal(pedir("75", "Bambu Lab A1 mini", 80), "change")
+  assert.equal(pedir("100", "Bambu Lab A1 mini", 90), "bad")
+  assert.equal(pedir("100", "Bambu Lab A1 mini", 80), "bad")
 })
 
 test("bico diferente do arquivo: o que depende do bico não entra, e o aviso diz a faixa de camada", async () => {
@@ -203,7 +213,7 @@ test("bico diferente do arquivo: o que depende do bico não entra, e o aviso diz
   assert.deepEqual(pedir({ ...p, nozzle: "0.4" }), ["change", "change", "change", "change", "change"])
   assert.match(autoAdjust({ ...p, nozzle: "0.2" }, "forca", pecas, "Bambu Lab P1S").swap, /para a Bambu Lab A1 com bico 0,4\. .*a impressora para a Bambu Lab P1S e o bico para 0,2 .* entre 0,04 e 0,14 mm/)
   const s = buildSummary({ ...p, nozzle: "0.6" }, { brand: "x", use: "x" }, "a.3mf")
-  assert.match(s, /bico 0\.6 mm\nAtenção: o arquivo foi feito para bico 0\.4 mm/)
+  assert.match(s, /bico 0\.6 mm\nPense nesta máquina.*\nAtenção: o arquivo foi feito para bico 0\.4 mm/)
   assert.match(s, /\nlayer_height = .* \| não mudar\n/)
   assert.doesNotMatch(s, /\nfan_max_speed = .* \| não mudar\n/)
 })

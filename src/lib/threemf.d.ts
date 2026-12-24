@@ -22,6 +22,8 @@ export type Project = {
   fixedLayers: boolean
   /** Bico escolhido pela pessoa ("0.6"). Vazio: o do arquivo. */
   nozzle?: string
+  /** Impressora escolhida pela pessoa ("Bambu Lab A1 mini"). Vazio: a do arquivo. */
+  printer?: string
   /** Tipo de filamento escolhido pela pessoa ("PETG"). Vazio: o do arquivo. */
   material?: string
   /** Material que o arquivo tinha antes de o Fatiô trocar. */
