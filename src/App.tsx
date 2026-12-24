@@ -87,24 +87,6 @@ const lerPrefs = () => {
     return {}
   }
 }
-function lerMarca() {
-  const marca = String(lerPrefs().brand ?? "")
-  if (marca === "Volt3D") return "Voolt3D" // nome antigo, escrito errado
-  return BRANDS.includes(marca) ? marca : ""
-}
-
-/** A impressora que a pessoa escolheu aqui. Não usa o "printer" antigo das preferências: ele era gravado sem ninguém escolher. */
-function lerImpressora() {
-  const nome = String(lerPrefs().minhaImpressora ?? "")
-  return IMPRESSORAS.includes(nome) ? nome : ""
-}
-
-/** O bico que a pessoa escolheu aqui. Vazio: ela ainda não respondeu. */
-function lerBico() {
-  const bico = String(lerPrefs().meuBico ?? "")
-  return BICOS.includes(bico) ? bico : ""
-}
-
 /** Mede as peças fora da tela principal, para não travar. Avisa até duas vezes: as medidas e, depois, a posição melhor.
  *  Passa null se não der para medir. */
 function medir(buf: ArrayBuffer, atual: { current: Worker | null }, avisar: (p: Peca[] | null) => void) {
@@ -336,15 +318,16 @@ function HeroTitle() {
 
 export default function App() {
   const [arquivo, setProject] = useState<Project | null>(null)
-  const [meuBico, setMeuBico] = useState(lerBico)
+  const [meuBico, setMeuBico] = useState("")
   // Não fica guardado: muda de peça para peça, ao contrário da impressora e do bico
   const [material, setMaterial] = useState("")
   const [fileName, setFileName] = useState("")
   const [isExample, setIsExample] = useState(false)
   const [fileError, setFileError] = useState("")
   const [dragOver, setDragOver] = useState(false)
-  const [marca, setMarca] = useState(lerMarca)
-  const [minha, setMinha] = useState(lerImpressora)
+  const [marca, setMarca] = useState("")
+  // Impressora, bico e marca não ficam guardados: a pessoa confirma a cada arquivo (Junior, 24/12/2026).
+  const [minha, setMinha] = useState("")
   const [usoTexto, setUsoTexto] = useState("")
   const [uso, setUso] = useState<UseId | "">("")
   const [pecas, setPecas] = useState<Peca[] | null>(null)
@@ -399,19 +382,16 @@ export default function App() {
 
   function escolherMarca(v: string) {
     setMarca(v)
-    guardarPref({ brand: v })
     limparIa()
   }
 
   function escolherImpressora(v: string) {
     setMinha(v)
-    guardarPref({ minhaImpressora: v })
     limparIa()
   }
 
   function escolherBico(v: string) {
     setMeuBico(v)
-    guardarPref({ meuBico: v })
     limparIa()
   }
 
@@ -563,7 +543,7 @@ export default function App() {
     setPaste("")
   }
 
-  /** Volta para a primeira etapa sem nada da peça anterior. Impressora, marca e IA ficam: são da pessoa. */
+  /** Volta para a primeira etapa sem nada da peça anterior. Só a IA fica: é da pessoa. */
   function recomecar() {
     focusOnEnter.current = true
     limparIa()
@@ -575,6 +555,9 @@ export default function App() {
     setUso("")
     setUsoTexto("")
     setMaterial("")
+    setMinha("")
+    setMeuBico("")
+    setMarca("")
     setInteiro(false)
     setFileError("")
   }
