@@ -15,7 +15,6 @@ const num = v => parseFloat(list(v)[0]);
 const PLATES = { 'Cool Plate': 'cool_plate_temp', 'Engineering Plate': 'eng_plate_temp', 'High Temp Plate': 'hot_plate_temp', 'Textured PEI Plate': 'textured_plate_temp', 'Supertack Plate': 'supertack_plate_temp' };
 
 const model = v => String(v || '').replace(/\s+\d\.\d+ nozzle.*$/, '').trim();
-const short = v => model(v).replace('Bambu Lab ', '');
 
 /** pieces é o resultado de analyze(), ou null quando não deu para medir a peça. printer é a impressora da pessoa, se não for a do arquivo. */
 function autoAdjust(p, use, pieces, printer) {
@@ -84,7 +83,7 @@ function autoAdjust(p, use, pieces, printer) {
     .filter(r => r.status === 'change' && !(p.objects.length && r.conflicts.length === p.objects.length));
   // Ao trocar a impressora, o Bambu Studio pergunta o que fazer com os valores alterados: descartar perderia os ajustes.
   const made = model(c.printer_model || c.printer_settings_id);
-  const swap = printer && made && model(printer) !== made ? 'Este arquivo foi feito para a ' + short(made) + '. No Bambu Studio, troque a impressora para ' + short(printer) + ' antes de fatiar' + (items.length ? ' e escolha "Usar valor modificado" para manter os ajustes.' : '.') : '';
+  const swap = printer && made && model(printer) !== made ? 'Este arquivo foi feito para a ' + made + '. No Bambu Studio, troque a impressora para a ' + model(printer) + ' antes de fatiar' + (items.length ? ' e escolha "Usar valor modificado" para manter os ajustes.' : '.') : '';
   return { items, warnings, swap };
 }
 

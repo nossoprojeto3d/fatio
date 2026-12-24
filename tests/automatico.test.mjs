@@ -170,7 +170,7 @@ test("a IA não tira sozinha a proteção que a medida pede", () => {
 test("arquivo de outra impressora: avisa como trocar sem perder os ajustes", async () => {
   const { p, pecas } = await exemplo()
   const avisos = (printer) => autoAdjust(p, "forca", pecas, printer); const texto = (printer) => avisos(printer).swap + avisos(printer).warnings.join()
-  assert.match(texto("Bambu Lab P1S"), /feito para a A1\. .*para P1S .*"Usar valor modificado"/)
+  assert.match(texto("Bambu Lab P1S"), /feito para a Bambu Lab A1\. .*para a Bambu Lab P1S .*"Usar valor modificado"/)
   assert.doesNotMatch(texto("Bambu Lab A1"), /feito para/)
   assert.doesNotMatch(texto(), /feito para/)
   p.cfg.printer_model = undefined // sem o modelo, o nome do perfil traz o bico junto

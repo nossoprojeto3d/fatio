@@ -57,6 +57,7 @@ Todo push na `main` dispara o `.github/workflows/deploy.yml`, que roda os testes
 - **"Sua impressora"** (campo fixo, escolhido pelo Junior em 23/12/2026) vem com a do arquivo e, depois que a pessoa escolhe, fica guardada em `minhaImpressora` dentro de `ajuste3mf.prefs`. O `printer` antigo das preferências não vale: era gravado sem ninguém escolher, e a IA recebia a impressora errada. Descartadas: tocar no nome (quem não sabe não descobre) e perguntar antes do primeiro arquivo.
   - Se for diferente da do arquivo, só avisa, não converte: o 3MF traz os comandos da máquina. O aviso ocupa o lugar de "clique em fatiar".
   - Ao trocar a impressora, o Bambu Studio abre uma janela e "Descartar valor modificado" apaga os ajustes; por isso o aviso manda escolher "Usar valor modificado" (visto no código dele, `Tab.cpp` e `UnsavedChangesDialog.cpp`, e na tradução da versão 2.9; falta ver na tela).
+  - O nome aparece sempre completo, com a marca ("Bambu Lab A1"): o Junior quer abrir para outras marcas depois de fechar esta fase (23/12/2026).
   - Impressora nova da Bambu: acrescente em `IMPRESSORAS` no `App.tsx`, com o nome de `printer_model`.
 - O input de arquivo não tem `accept` de propósito (o iPhone poderia bloquear o .3mf), e os campos têm 16px até 1024px (senão o iPhone dá zoom).
 - Objetivo do app (Junior, 23/12/2026): quem não sabe fatiar entra com o arquivo e sai com ele pronto, sem sair do Fatiô e **sem nenhum custo para nós** (nada de IA paga por nós nem servidor).

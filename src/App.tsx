@@ -718,16 +718,16 @@ export default function App() {
                 {/* Quem rola é esta caixa de dentro: se fosse a de fora, a borda acesa rolaria junto */}
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col max-lg:overflow-y-auto lg:flex-row">
                 {/* A peça e para que ela serve */}
-                <section aria-label="Sua peça" className={cn("grid shrink-0 content-start gap-4 p-4 sm:p-6 lg:w-[380px] lg:overflow-y-auto lg:border-r lg:border-hairline", ia && "max-lg:hidden")}>
+                <section aria-label="Sua peça" className={cn("grid shrink-0 content-start gap-4 p-4 max-[359px]:gap-2.5 max-[359px]:pb-2 sm:p-6 lg:w-[380px] lg:overflow-y-auto lg:border-r lg:border-hairline", ia && "max-lg:hidden")}>
                   <div className="flex items-center gap-3.5 lg:grid lg:gap-4">
-                    <span className="relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-[radial-gradient(circle_at_50%_55%,#4b4f58,#1b1c20_78%)] lg:h-[clamp(140px,calc(46dvh-160px),300px)] lg:w-full">
+                    <span className="relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-[radial-gradient(circle_at_50%_55%,#4b4f58,#1b1c20_78%)] lg:h-[clamp(130px,calc(46dvh-196px),300px)] lg:w-full">
                       {miniatura ? <img src={miniatura} alt="" className="absolute inset-0 size-full object-contain" /> : <Cube weight="duotone" className="size-10 text-primary-ink lg:size-16" />}
                     </span>
                     <span className="flex min-w-0 flex-1 items-center gap-2">
                       <span className="grid min-w-0 flex-1">
                         <span className="truncate font-medium" title={fileName}>{fileName}</span>
                         <span className="text-sm text-muted-foreground">
-                          {[lido?.printer.replace("Bambu Lab ", ""), lido?.nozzle && "bico " + lido.nozzle.replace(".", ","), [...new Set(lido?.types)].join(" e ")].filter(Boolean).join(" · ")}
+                          {[lido?.printer, lido?.nozzle && "bico " + lido.nozzle.replace(".", ","), [...new Set(lido?.types)].join(" e ")].filter(Boolean).join(" · ")}
                         </span>
                       </span>
                       <Button variant="ghost" className="h-11 shrink-0 px-3 text-muted-foreground hover:text-foreground" onClick={() => fileInput.current?.click()}>
@@ -736,11 +736,11 @@ export default function App() {
                     </span>
                   </div>
                   {!ia && !isExample && (
-                    <Field orientation="horizontal" className="gap-3">
-                      <Label htmlFor="fPrinter" className="shrink-0 text-base font-medium">Sua impressora</Label>
+                    <Field className="gap-2">
+                      <Label htmlFor="fPrinter" className="text-base font-medium">Sua impressora</Label>
                       <NativeSelect id="fPrinter" value={impressora} onChange={(e) => escolherImpressora(e.target.value)} className="h-11 w-full rounded-xl bg-background/60 text-base dark:bg-background/60">
                         {[...new Set([lido?.printer ?? "", ...IMPRESSORAS])].map((n) => (
-                          <option key={n} value={n}>{n.replace("Bambu Lab ", "") || "Escolha"}</option>
+                          <option key={n} value={n}>{n || "Escolha"}</option>
                         ))}
                       </NativeSelect>
                     </Field>
