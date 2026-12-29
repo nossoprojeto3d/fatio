@@ -147,3 +147,13 @@ Usado pelo `/conferir-site` com `npm run dev`, no celular (390px) e no desktop (
 8. Antes de escolher o arquivo, responder a impressora e "Outro": depois de escolher, as respostas continuam lá. Conferir também em janela alta (1692×1290) e em 1920×1080: o cartão fica no centro, sem encostar nas bordas, e só a barra do alto vai de ponta a ponta.
 9. Creality: arquivo da Bambu com a K1C escolhida mostra o aviso e o botão "Enviar outro arquivo"; trocar de marca limpa o bico e a placa que não servem; com arquivo da Creality, nenhum texto fala do Bambu Studio.
 10. Recarregar a página em cada passo, com o primeiro todo respondido: volta para o mesmo passo, com a mesma lista e o que foi desmarcado. Depois de baixar ou descartar, recarregar começa do zero.
+
+## A fazer
+
+Levantado em 28/12/2026. Ao concluir um item, apague a linha daqui.
+
+- [ ] **Junior:** testar o download num celular de verdade, abrindo pelo Instagram e pelo Facebook: o aviso para abrir no navegador existe, mas nunca foi visto num aparelho real.
+- [ ] **Junior:** conseguir um 3MF real de H2D ou X2D. Impressora de dois bicos só foi testada com projeto simulado.
+- [ ] Ver na tela do Creality Print os botões "Transferir" e "Descartar" (hoje o texto vem só da tradução do programa).
+- [ ] Criar um teste de tela do caminho enviar 3MF → responder → baixar. Só a lógica tem teste. Roda no computador e a pedido, fora do CI.
+- [ ] **A partir de 25/01/2027:** ler os números no Google Analytics antes de mexer no layout.
